@@ -22,12 +22,16 @@ export function AdminQrSheet({ employees, onRegenerate }: AdminQrSheetProps) {
       const map: Record<string, string> = {};
       for (const emp of employees) {
         if (emp.qr_token?.token) {
-          const url = `${origin}/surprise/${emp.qr_token.token}`;
-          map[emp.id] = await QRCode.toDataURL(url, {
-            width: 512,
-            margin: 2,
-            color: { dark: '#111820', light: '#FFFFFF' },
-          });
+          try {
+            const url = `${origin}/surprise/${emp.qr_token.token}`;
+            map[emp.id] = await QRCode.toDataURL(url, {
+              width: 512,
+              margin: 2,
+              color: { dark: '#111820', light: '#FFFFFF' },
+            });
+          } catch (err) {
+            console.error(`Failed to generate QR for ${emp.full_name}:`, err);
+          }
         }
       }
       if (active) setQrDataUrls(map);
@@ -81,11 +85,11 @@ export function AdminQrSheet({ employees, onRegenerate }: AdminQrSheetProps) {
 
         doc.setFontSize(12);
         doc.setTextColor(17, 24, 32);
-        doc.text(emp.full_name, x + cardW / 2, y + 64, { align: 'center' });
+        doc.text(emp.full_name, x + cardW / 2, y + 64, { align: 'center', maxWidth: cardW - 10 });
 
         doc.setFontSize(9);
         doc.setTextColor(120, 120, 120);
-        doc.text(emp.designation, x + cardW / 2, y + 70, { align: 'center' });
+        doc.text(emp.designation, x + cardW / 2, y + 70, { align: 'center', maxWidth: cardW - 10 });
 
         doc.setFontSize(7);
         doc.setTextColor(198, 166, 107);

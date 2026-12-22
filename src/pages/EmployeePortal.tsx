@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { CheckCircle2, MessageSquareHeart, Volume2, VolumeX, ArrowRight } from 'lucide-react';
+import { extractApiError, parseJsonSafe } from '../lib/http';
 import type { PortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { GiftBox3D } from '../components/GiftBox3D';
@@ -30,9 +31,13 @@ export function EmployeePortal() {
     setLoading(true);
     fetch(`/api/portal/${encodeURIComponent(token)}`)
       .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Unable to load your celebration portal');
-        return json as PortalPayload;
+        const parsed = await parseJsonSafe<PortalPayload & { error?: string }>(res);
+        if (!res.ok || !parsed.data) {
+          throw new Error(
+            extractApiError(parsed.data, `Unable to load your celebration portal (HTTP ${res.status})`)
+          );
+        }
+        return parsed.data;
       })
       .then((payload) => {
         setData(payload);
@@ -111,9 +116,9 @@ export function EmployeePortal() {
           message: message.trim(),
         }),
       });
-      const json = await res.json();
+      const parsed = await parseJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        throw new Error(json.error || 'Could not claim gift');
+        throw new Error(extractApiError(parsed.data, `Could not claim gift (HTTP ${res.status})`));
       }
       setClaimed(true);
       setBurstTrigger((prev) => prev + 1);

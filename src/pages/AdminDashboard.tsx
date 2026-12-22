@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -16,8 +16,10 @@ import {
   EyeOff,
   ExternalLink,
   Upload,
+  RefreshCw,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { extractApiError, parseJsonSafe } from '../lib/http';
 import type { CompanySettings, EmployeeWithDetails, PublicMessage } from '../types/database';
 import { AdminQrSheet } from '../components/AdminQrSheet';
 
@@ -46,6 +48,7 @@ export function AdminDashboard() {
   const [tab, setTab] = useState<Tab>('overview');
   const [token, setToken] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState('');
 
   const [stats, setStats] = useState<StatsData | null>(null);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
@@ -67,8 +70,10 @@ export function AdminDashboard() {
     gift_image_url: '',
   });
   const [savingEmp, setSavingEmp] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+  const [settingsError, setSettingsError] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const authHeaders = useMemo(
@@ -79,35 +84,110 @@ export function AdminDashboard() {
     [token]
   );
 
-  const loadAll = async (accessToken: string) => {
-    const headers = { Authorization: `Bearer ${accessToken}` };
-    const [statsRes, empRes, msgRes, setRes] = await Promise.all([
-      fetch('/api/admin/stats', { headers }).then((r) => r.json()),
-      fetch('/api/admin/employees', { headers }).then((r) => r.json()),
-      fetch('/api/admin/messages', { headers }).then((r) => r.json()),
-      supabase.from('company_settings').select('*').eq('id', 1).single(),
-    ]);
+  const handleUnauthorized = useCallback(async () => {
+    await supabase.auth.signOut();
+    navigate('/admin/login', { replace: true });
+  }, [navigate]);
 
-    if (statsRes.stats) {
-      setStats(statsRes.stats);
-      setActivity(statsRes.recentActivity || []);
-    }
-    if (empRes.employees) setEmployees(empRes.employees);
-    if (msgRes.messages) setMessages(msgRes.messages);
-    if (setRes.data) setSettings(setRes.data as CompanySettings);
-  };
+  const loadAll = useCallback(
+    async (accessToken: string) => {
+      setPageError('');
+      const headers = { Authorization: `Bearer ${accessToken}` };
 
-  useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!data.session) {
-        navigate('/admin/login');
+      const [statsHttp, empHttp, msgHttp, setRes] = await Promise.all([
+        fetch('/api/admin/stats', { headers }),
+        fetch('/api/admin/employees', { headers }),
+        fetch('/api/admin/messages', { headers }),
+        supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+      ]);
+
+      if (statsHttp.status === 401 || empHttp.status === 401 || msgHttp.status === 401) {
+        await handleUnauthorized();
         return;
       }
-      setToken(data.session.access_token);
-      await loadAll(data.session.access_token);
-      setLoading(false);
-    });
-  }, [navigate]);
+
+      const [statsParsed, empParsed, msgParsed] = await Promise.all([
+        parseJsonSafe<{ stats?: StatsData; recentActivity?: ActivityItem[]; error?: string }>(
+          statsHttp
+        ),
+        parseJsonSafe<{ employees?: EmployeeWithDetails[]; error?: string }>(empHttp),
+        parseJsonSafe<{ messages?: PublicMessage[]; error?: string }>(msgHttp),
+      ]);
+
+      const errors: string[] = [];
+
+      if (statsHttp.ok && statsParsed.data?.stats) {
+        setStats(statsParsed.data.stats);
+        setActivity(statsParsed.data.recentActivity || []);
+      } else {
+        errors.push(
+          extractApiError(statsParsed.data, `Failed to load dashboard stats (HTTP ${statsHttp.status})`)
+        );
+      }
+
+      if (empHttp.ok && empParsed.data?.employees) {
+        setEmployees(empParsed.data.employees);
+      } else {
+        errors.push(
+          extractApiError(empParsed.data, `Failed to load employees (HTTP ${empHttp.status})`)
+        );
+      }
+
+      if (msgHttp.ok && msgParsed.data?.messages) {
+        setMessages(msgParsed.data.messages);
+      } else {
+        errors.push(
+          extractApiError(msgParsed.data, `Failed to load messages (HTTP ${msgHttp.status})`)
+        );
+      }
+
+      if (setRes.error) {
+        errors.push(`Failed to load portal settings: ${setRes.error.message}`);
+      } else if (setRes.data) {
+        setSettings(setRes.data as CompanySettings);
+      }
+
+      if (errors.length > 0) {
+        setPageError(errors.join(' | '));
+      }
+    },
+    [handleUnauthorized]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) {
+          throw error;
+        }
+        if (!data.session) {
+          if (active) navigate('/admin/login', { replace: true });
+          return;
+        }
+        if (active) {
+          setToken(data.session.access_token);
+        }
+        await loadAll(data.session.access_token);
+      } catch (err) {
+        if (active) {
+          setPageError(
+            err instanceof Error ? err.message : 'Unable to load admin dashboard data.'
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    init();
+    return () => {
+      active = false;
+    };
+  }, [navigate, loadAll]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -121,10 +201,11 @@ export function AdminDashboard() {
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((e) => {
+      const q = search.toLowerCase();
       const matchesSearch =
-        e.full_name.toLowerCase().includes(search.toLowerCase()) ||
-        e.designation.toLowerCase().includes(search.toLowerCase()) ||
-        (e.gift?.gift_name || '').toLowerCase().includes(search.toLowerCase());
+        e.full_name.toLowerCase().includes(q) ||
+        e.designation.toLowerCase().includes(q) ||
+        (e.gift?.gift_name || '').toLowerCase().includes(q);
       const matchesDesig = designationFilter === 'all' || e.designation === designationFilter;
       return matchesSearch && matchesDesig;
     });
@@ -132,6 +213,7 @@ export function AdminDashboard() {
 
   const openAddModal = () => {
     setEditingEmp(null);
+    setModalError('');
     setFormState({
       full_name: '',
       designation: '',
@@ -145,6 +227,7 @@ export function AdminDashboard() {
 
   const openEditModal = (emp: EmployeeWithDetails) => {
     setEditingEmp(emp);
+    setModalError('');
     setFormState({
       full_name: emp.full_name,
       designation: emp.designation,
@@ -158,6 +241,7 @@ export function AdminDashboard() {
 
   const handleSaveEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError('');
     setSavingEmp(true);
     try {
       const method = editingEmp ? 'PUT' : 'POST';
@@ -167,10 +251,19 @@ export function AdminDashboard() {
         headers: authHeaders,
         body: JSON.stringify(body),
       });
-      if (res.ok) {
-        setModalOpen(false);
-        await loadAll(token);
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
       }
+      const parsed = await parseJsonSafe(res);
+      if (!res.ok) {
+        setModalError(extractApiError(parsed.data, `Failed to save employee (HTTP ${res.status})`));
+        return;
+      }
+      setModalOpen(false);
+      await loadAll(token);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save employee.');
     } finally {
       setSavingEmp(false);
     }
@@ -178,45 +271,97 @@ export function AdminDashboard() {
 
   const handleDeleteEmployee = async (id: string) => {
     if (!window.confirm('Delete this employee and their QR code?')) return;
-    await fetch(`/api/admin/employees?id=${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: authHeaders,
-    });
-    await loadAll(token);
+    setPageError('');
+    try {
+      const res = await fetch(`/api/admin/employees?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+      const parsed = await parseJsonSafe(res);
+      if (!res.ok) {
+        setPageError(extractApiError(parsed.data, `Failed to delete employee (HTTP ${res.status})`));
+        return;
+      }
+      await loadAll(token);
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to delete employee.');
+    }
   };
 
   const handleRegenerateQr = async (employeeId: string) => {
-    await fetch('/api/admin/qr', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ employee_id: employeeId }),
-    });
-    await loadAll(token);
+    if (!window.confirm('Regenerating will invalidate the previously printed QR link. Continue?')) {
+      return;
+    }
+    setPageError('');
+    try {
+      const res = await fetch('/api/admin/qr', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ employee_id: employeeId }),
+      });
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+      const parsed = await parseJsonSafe(res);
+      if (!res.ok) {
+        setPageError(extractApiError(parsed.data, `Failed to regenerate QR code (HTTP ${res.status})`));
+        return;
+      }
+      await loadAll(token);
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to regenerate QR code.');
+    }
   };
 
   const handleMessageStatus = async (id: string, status: PublicMessage['status']) => {
-    await fetch('/api/admin/messages', {
-      method: 'PATCH',
-      headers: authHeaders,
-      body: JSON.stringify({ id, status }),
-    });
-    await loadAll(token);
+    setPageError('');
+    try {
+      const res = await fetch('/api/admin/messages', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ id, status }),
+      });
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+      const parsed = await parseJsonSafe(res);
+      if (!res.ok) {
+        setPageError(
+          extractApiError(parsed.data, `Failed to update message status (HTTP ${res.status})`)
+        );
+        return;
+      }
+      await loadAll(token);
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to update message status.');
+    }
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !settings) return;
     setUploadingLogo(true);
+    setSettingsError('');
     try {
       const ext = file.name.split('.').pop() || 'png';
       const path = `logo-${Date.now()}.${ext}`;
       const { error } = await supabase.storage.from('company-assets').upload(path, file, {
         upsert: true,
       });
-      if (!error) {
-        const { data } = supabase.storage.from('company-assets').getPublicUrl(path);
-        setSettings({ ...settings, logo_url: data.publicUrl });
+      if (error) {
+        setSettingsError(`Logo upload failed: ${error.message}`);
+        return;
       }
+      const { data } = supabase.storage.from('company-assets').getPublicUrl(path);
+      setSettings({ ...settings, logo_url: data.publicUrl });
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Logo upload failed.');
     } finally {
       setUploadingLogo(false);
     }
@@ -227,15 +372,30 @@ export function AdminDashboard() {
     if (!settings) return;
     setSavingSettings(true);
     setSettingsSavedMsg('');
+    setSettingsError('');
     try {
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: authHeaders,
         body: JSON.stringify(settings),
       });
-      if (res.ok) {
-        setSettingsSavedMsg('Settings saved and live across the portal.');
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
       }
+      const parsed = await parseJsonSafe<{ settings?: CompanySettings; error?: string }>(res);
+      if (!res.ok) {
+        setSettingsError(
+          extractApiError(parsed.data, `Failed to save settings (HTTP ${res.status})`)
+        );
+        return;
+      }
+      if (parsed.data?.settings) {
+        setSettings(parsed.data.settings);
+      }
+      setSettingsSavedMsg('Settings saved and live across the portal.');
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Unable to save settings.');
     } finally {
       setSavingSettings(false);
     }
@@ -243,8 +403,9 @@ export function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F5F0]">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F7F5F0] gap-3">
         <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#C6A66B] border-t-transparent" />
+        <p className="text-xs uppercase tracking-widest text-[#111820]/55">Loading admin console...</p>
       </div>
     );
   }
@@ -310,54 +471,93 @@ export function AdminDashboard() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 sm:p-10 overflow-y-auto">
-        {tab === 'overview' && stats && (
+      <main className="flex-1 p-6 sm:p-10 overflow-y-auto space-y-6">
+        {pageError && (
+          <div
+            role="alert"
+            className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-3.5 text-xs sm:text-sm text-red-700"
+          >
+            <span>{pageError}</span>
+            <div className="flex items-center gap-2">
+              {token && (
+                <button
+                  type="button"
+                  onClick={() => loadAll(token)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPageError('')}
+                className="rounded-lg p-1 hover:bg-red-100 cursor-pointer"
+                aria-label="Dismiss error"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'overview' && (
           <div className="space-y-8">
             <h2 className="font-heading text-3xl font-semibold">Dashboard Overview</h2>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: 'Total Employees', value: stats.totalEmployees },
-                { label: 'QR Codes Generated', value: stats.totalQrGenerated },
-                { label: 'Total Scanned', value: stats.totalScanned },
-                { label: 'Not Scanned', value: stats.notScanned },
-                { label: 'Gifts Revealed', value: stats.giftsRevealed },
-                { label: 'Gifts Claimed', value: stats.giftsClaimed },
-                { label: 'Pending Claims', value: stats.pendingClaims },
-                { label: 'Approved Messages', value: stats.approvedMessages },
-              ].map((card) => (
-                <div
-                  key={card.label}
-                  className="rounded-2xl border border-[#C6A66B]/25 bg-white p-5 shadow-sm"
-                >
-                  <p className="text-xs uppercase tracking-wider text-[#111820]/55">{card.label}</p>
-                  <p className="mt-2 font-heading text-3xl font-semibold text-[#111820]">
-                    {card.value}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="rounded-3xl border border-[#111820]/10 bg-white p-6">
-              <h3 className="font-heading text-xl font-semibold mb-4">Latest Activity</h3>
-              {activity.length === 0 ? (
-                <p className="text-sm text-[#111820]/55">No activity recorded yet.</p>
-              ) : (
-                <ul className="divide-y divide-[#111820]/10">
-                  {activity.map((item, i) => (
-                    <li key={i} className="py-3 flex items-center justify-between text-sm">
-                      <div>
-                        <span className="font-medium">{item.employee_name}</span>{' '}
-                        <span className="text-[#111820]/65">— {item.label}</span>
-                      </div>
-                      <span className="text-xs text-[#111820]/45">
-                        {new Date(item.timestamp).toLocaleString()}
-                      </span>
-                    </li>
+            {stats ? (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[
+                    { label: 'Total Employees', value: stats.totalEmployees },
+                    { label: 'QR Codes Generated', value: stats.totalQrGenerated },
+                    { label: 'Total Scanned', value: stats.totalScanned },
+                    { label: 'Not Scanned', value: stats.notScanned },
+                    { label: 'Gifts Revealed', value: stats.giftsRevealed },
+                    { label: 'Gifts Claimed', value: stats.giftsClaimed },
+                    { label: 'Pending Claims', value: stats.pendingClaims },
+                    { label: 'Approved Messages', value: stats.approvedMessages },
+                  ].map((card) => (
+                    <div
+                      key={card.label}
+                      className="rounded-2xl border border-[#C6A66B]/25 bg-white p-5 shadow-sm"
+                    >
+                      <p className="text-xs uppercase tracking-wider text-[#111820]/55">
+                        {card.label}
+                      </p>
+                      <p className="mt-2 font-heading text-3xl font-semibold text-[#111820]">
+                        {card.value}
+                      </p>
+                    </div>
                   ))}
-                </ul>
-              )}
-            </div>
+                </div>
+
+                <div className="rounded-3xl border border-[#111820]/10 bg-white p-6">
+                  <h3 className="font-heading text-xl font-semibold mb-4">Latest Activity</h3>
+                  {activity.length === 0 ? (
+                    <p className="text-sm text-[#111820]/55">No activity recorded yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-[#111820]/10">
+                      {activity.map((item, i) => (
+                        <li key={i} className="py-3 flex items-center justify-between text-sm">
+                          <div>
+                            <span className="font-medium">{item.employee_name}</span>{' '}
+                            <span className="text-[#111820]/65">— {item.label}</span>
+                          </div>
+                          <span className="text-xs text-[#111820]/45">
+                            {new Date(item.timestamp).toLocaleString()}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-3xl border border-[#111820]/10 bg-white p-10 text-center text-sm text-[#111820]/60">
+                Unable to load dashboard overview stats. Check the error banner above and click Retry.
+              </div>
+            )}
           </div>
         )}
 
@@ -538,134 +738,169 @@ export function AdminDashboard() {
           </div>
         )}
 
-        {tab === 'settings' && settings && (
-          <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-6">
-            <h2 className="font-heading text-3xl font-semibold">Portal Settings</h2>
+        {tab === 'settings' && (
+          settings ? (
+            <form onSubmit={handleSaveSettings} className="max-w-3xl space-y-6">
+              <h2 className="font-heading text-3xl font-semibold">Portal Settings</h2>
 
-            <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-5">
-              <h3 className="font-heading text-xl font-semibold">Company Branding</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1.5">
-                    Company Name
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.company_name}
-                    onChange={(e) => setSettings({ ...settings, company_name: e.target.value })}
-                    className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1.5">
-                    Company Logo
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#111820]/15 px-4 py-2.5 text-xs font-medium cursor-pointer hover:border-[#C6A66B]">
-                      <Upload className="h-4 w-4" />
-                      <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
-                      <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+              <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-5">
+                <h3 className="font-heading text-xl font-semibold">Company Branding</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1.5">
+                      Company Name
                     </label>
-                    {settings.logo_url && (
-                      <button
-                        type="button"
-                        onClick={() => setSettings({ ...settings, logo_url: '' })}
-                        className="text-xs text-red-600 hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    )}
+                    <input
+                      type="text"
+                      value={settings.company_name}
+                      onChange={(e) => setSettings({ ...settings, company_name: e.target.value })}
+                      className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1.5">
+                      Company Logo
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 rounded-xl border border-[#111820]/15 px-4 py-2.5 text-xs font-medium cursor-pointer hover:border-[#C6A66B]">
+                        <Upload className="h-4 w-4" />
+                        <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleLogoUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {settings.logo_url && (
+                        <button
+                          type="button"
+                          onClick={() => setSettings({ ...settings, logo_url: '' })}
+                          className="text-xs text-red-600 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-4">
-              <h3 className="font-heading text-xl font-semibold">Copy & Headings</h3>
-              {[
-                { key: 'new_year_title', label: 'New Year Title' },
-                { key: 'welcome_heading', label: 'Welcome Heading' },
-                { key: 'welcome_description', label: 'Welcome Description' },
-                { key: 'default_greeting', label: 'Default Personalized Greeting' },
-                { key: 'gift_section_heading', label: 'Gift Section Heading' },
-                { key: 'claim_form_heading', label: 'Claim Form Heading' },
-                { key: 'claim_button_text', label: 'Claim Button Text' },
-                { key: 'success_screen_message', label: 'Success Screen Message' },
-                { key: 'message_wall_heading', label: 'Message Wall Heading' },
-                { key: 'footer_text', label: 'Footer Text' },
-              ].map((field) => (
-                <div key={field.key}>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1">
-                    {field.label}
-                  </label>
-                  <input
-                    type="text"
-                    value={(settings[field.key as keyof CompanySettings] as string) || ''}
-                    onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
-                    className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-4">
-              <h3 className="font-heading text-xl font-semibold">Theme, Animations & Music</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-4">
+                <h3 className="font-heading text-xl font-semibold">Copy & Headings</h3>
                 {[
-                  { key: 'theme_primary', label: 'Primary' },
-                  { key: 'theme_background', label: 'Background' },
-                  { key: 'theme_accent', label: 'Accent' },
-                  { key: 'theme_surface', label: 'Surface' },
-                  { key: 'theme_sage', label: 'Sage' },
-                ].map((c) => (
-                  <div key={c.key}>
-                    <label className="block text-[11px] uppercase tracking-wider text-[#111820]/60 mb-1">
-                      {c.label}
+                  { key: 'new_year_title', label: 'New Year Title' },
+                  { key: 'welcome_heading', label: 'Welcome Heading' },
+                  { key: 'welcome_description', label: 'Welcome Description' },
+                  { key: 'default_greeting', label: 'Default Personalized Greeting' },
+                  { key: 'gift_section_heading', label: 'Gift Section Heading' },
+                  { key: 'claim_form_heading', label: 'Claim Form Heading' },
+                  { key: 'claim_button_text', label: 'Claim Button Text' },
+                  { key: 'success_screen_message', label: 'Success Screen Message' },
+                  { key: 'message_wall_heading', label: 'Message Wall Heading' },
+                  { key: 'footer_text', label: 'Footer Text' },
+                ].map((field) => (
+                  <div key={field.key}>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1">
+                      {field.label}
                     </label>
                     <input
-                      type="color"
-                      value={(settings[c.key as keyof CompanySettings] as string) || '#111820'}
-                      onChange={(e) => setSettings({ ...settings, [c.key]: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-[#111820]/15 cursor-pointer"
+                      type="text"
+                      value={(settings[field.key as keyof CompanySettings] as string) || ''}
+                      onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
+                      className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
                     />
                   </div>
                 ))}
               </div>
 
-              <div className="flex flex-wrap gap-6 pt-2">
-                <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+              <div className="rounded-3xl border border-[#111820]/10 bg-white p-6 space-y-4">
+                <h3 className="font-heading text-xl font-semibold">Theme, Animations & Music</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  {[
+                    { key: 'theme_primary', label: 'Primary' },
+                    { key: 'theme_background', label: 'Background' },
+                    { key: 'theme_accent', label: 'Accent' },
+                    { key: 'theme_surface', label: 'Surface' },
+                    { key: 'theme_sage', label: 'Sage' },
+                  ].map((c) => (
+                    <div key={c.key}>
+                      <label className="block text-[11px] uppercase tracking-wider text-[#111820]/60 mb-1">
+                        {c.label}
+                      </label>
+                      <input
+                        type="color"
+                        value={(settings[c.key as keyof CompanySettings] as string) || '#111820'}
+                        onChange={(e) => setSettings({ ...settings, [c.key]: e.target.value })}
+                        className="h-10 w-full rounded-lg border border-[#111820]/15 cursor-pointer"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-6 pt-2">
+                  <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.enable_animations}
+                      onChange={(e) =>
+                        setSettings({ ...settings, enable_animations: e.target.checked })
+                      }
+                    />
+                    <span>Enable Celebration Animations</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.enable_music}
+                      onChange={(e) => setSettings({ ...settings, enable_music: e.target.checked })}
+                    />
+                    <span>Enable Background Music</span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/65 mb-1">
+                    Background Music URL (optional MP3/Audio URL)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={settings.enable_animations}
-                    onChange={(e) => setSettings({ ...settings, enable_animations: e.target.checked })}
+                    type="url"
+                    placeholder="https://example.com/celebration.mp3"
+                    value={settings.music_url || ''}
+                    onChange={(e) => setSettings({ ...settings, music_url: e.target.value })}
+                    className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
                   />
-                  <span>Enable Celebration Animations</span>
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.enable_music}
-                    onChange={(e) => setSettings({ ...settings, enable_music: e.target.checked })}
-                  />
-                  <span>Enable Background Music</span>
-                </label>
+                </div>
               </div>
+
+              {settingsError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700"
+                >
+                  {settingsError}
+                </div>
+              )}
+
+              {settingsSavedMsg && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-700">
+                  {settingsSavedMsg}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="rounded-xl bg-[#111820] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-[#F7F5F0] hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
+              >
+                {savingSettings ? 'Saving...' : 'Save Settings'}
+              </button>
+            </form>
+          ) : (
+            <div className="rounded-3xl border border-[#111820]/10 bg-white p-10 text-center text-sm text-[#111820]/60">
+              Portal settings row was not found in Supabase. Ensure `001_initial_schema.sql` has been run, then click Retry.
             </div>
-
-            {settingsSavedMsg && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-700">
-                {settingsSavedMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="rounded-xl bg-[#111820] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-[#F7F5F0] hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
-            >
-              {savingSettings ? 'Saving...' : 'Save Settings'}
-            </button>
-          </form>
+          )
         )}
       </main>
 
@@ -702,28 +937,45 @@ export function AdminDashboard() {
                 }
                 className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
               />
+              {editingEmp?.gift_claim && (
+                <p className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-800">
+                  This gift has already been claimed, so gift details are locked.
+                </p>
+              )}
               <input
                 type="text"
-                required
+                required={!editingEmp?.gift_claim}
+                disabled={Boolean(editingEmp?.gift_claim)}
                 placeholder="Assigned Gift Name"
                 value={formState.gift_name}
                 onChange={(e) => setFormState({ ...formState, gift_name: e.target.value })}
-                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
+                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm disabled:opacity-60"
               />
               <textarea
                 rows={2}
+                disabled={Boolean(editingEmp?.gift_claim)}
                 placeholder="Gift Description (optional)"
                 value={formState.gift_description}
                 onChange={(e) => setFormState({ ...formState, gift_description: e.target.value })}
-                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
+                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm disabled:opacity-60"
               />
               <input
                 type="url"
+                disabled={Boolean(editingEmp?.gift_claim)}
                 placeholder="Gift Image URL (optional)"
                 value={formState.gift_image_url}
                 onChange={(e) => setFormState({ ...formState, gift_image_url: e.target.value })}
-                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
+                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm disabled:opacity-60"
               />
+
+              {modalError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs text-red-700"
+                >
+                  {modalError}
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-2">
                 <button
@@ -736,7 +988,7 @@ export function AdminDashboard() {
                 <button
                   type="submit"
                   disabled={savingEmp}
-                  className="rounded-xl bg-[#111820] px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] cursor-pointer"
+                  className="rounded-xl bg-[#111820] px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] disabled:opacity-60 cursor-pointer"
                 >
                   {savingEmp ? 'Saving...' : 'Save'}
                 </button>

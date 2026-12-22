@@ -7,21 +7,37 @@ export function MessageWallPage() {
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
     const loadInitial = async () => {
-      const [msgRes, setRes] = await Promise.all([
-        supabase
-          .from('public_messages')
-          .select('*')
-          .eq('status', 'approved')
-          .order('created_at', { ascending: false }),
-        supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
-      ]);
+      try {
+        const [msgRes, setRes] = await Promise.all([
+          supabase
+            .from('public_messages')
+            .select('*')
+            .eq('status', 'approved')
+            .order('created_at', { ascending: false }),
+          supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+        ]);
 
-      if (msgRes.data) setMessages(msgRes.data as PublicMessage[]);
-      if (setRes.data) setSettings(setRes.data as CompanySettings);
-      setLoading(false);
+        if (!active) return;
+
+        if (msgRes.error) {
+          setError(`Unable to load messages: ${msgRes.error.message}`);
+        } else if (msgRes.data) {
+          setMessages(msgRes.data as PublicMessage[]);
+        }
+
+        if (setRes.data) setSettings(setRes.data as CompanySettings);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Unable to load messages.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     };
 
     loadInitial();
@@ -53,6 +69,7 @@ export function MessageWallPage() {
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, []);
@@ -89,6 +106,13 @@ export function MessageWallPage() {
         {loading ? (
           <div className="mt-16 text-center text-sm uppercase tracking-widest text-[#111820]/50">
             Loading messages...
+          </div>
+        ) : error ? (
+          <div
+            role="alert"
+            className="mt-16 mx-auto max-w-md rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700"
+          >
+            {error}
           </div>
         ) : messages.length === 0 ? (
           <div className="mt-16 mx-auto max-w-md rounded-3xl border border-[#C6A66B]/25 bg-[#E9E2D5]/40 p-10 text-center">

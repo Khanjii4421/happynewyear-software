@@ -15,31 +15,47 @@ export function AdminLogin() {
     setError('');
     setLoading(true);
 
-    const { data, error: authError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    try {
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (authError || !data.session) {
-      setError(authError?.message || 'Invalid credentials');
+      if (authError || !data.session) {
+        setError(authError?.message || 'Invalid email or password.');
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from('admin_profiles')
+        .select('id')
+        .eq('user_id', data.session.user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        await supabase.auth.signOut();
+        setError(`Database error while verifying admin access: ${profileError.message}`);
+        return;
+      }
+
+      if (!profile) {
+        await supabase.auth.signOut();
+        setError(
+          'This account does not have administrator privileges. Add its User UID to public.admin_profiles in Supabase.'
+        );
+        return;
+      }
+
+      navigate('/admin');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to sign in. Please check your connection and Supabase configuration.'
+      );
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const { data: profile } = await supabase
-      .from('admin_profiles')
-      .select('id')
-      .eq('user_id', data.session.user.id)
-      .maybeSingle();
-
-    if (!profile) {
-      await supabase.auth.signOut();
-      setError('This account does not have administrator privileges.');
-      setLoading(false);
-      return;
-    }
-
-    navigate('/admin');
   };
 
   return (
@@ -63,6 +79,7 @@ export function AdminLogin() {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3 text-sm focus:border-[#C6A66B] focus:outline-none"
@@ -76,6 +93,7 @@ export function AdminLogin() {
             <input
               type="password"
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3 text-sm focus:border-[#C6A66B] focus:outline-none"
@@ -84,7 +102,10 @@ export function AdminLogin() {
           </div>
 
           {error && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700">
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700"
+            >
               {error}
             </div>
           )}

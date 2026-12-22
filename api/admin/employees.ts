@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  buildPickupCode,
+  formatDisplayName,
   generateSecureToken,
   getErrorMessage,
   isMissingRelationError,
@@ -9,7 +11,6 @@ import {
   resolveGiftImageUrl,
   sanitizeText,
   sanitizeUrl,
-  stripHonorific,
 } from '../_lib/supabaseAdmin.js';
 
 interface EmployeeBody {
@@ -25,7 +26,7 @@ interface EmployeeBody {
 }
 
 async function createSingleEmployee(client: SupabaseClient, input: EmployeeBody) {
-  const cleanName = stripHonorific(input.full_name || '');
+  const cleanName = formatDisplayName(input.full_name || '');
   const cleanDesig = sanitizeText(input.designation || '');
   const cleanGiftName = sanitizeText(input.gift_name || '');
 
@@ -173,8 +174,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const msgByEmp = new Map((msgRes.data || []).map((m) => [m.employee_id, m]));
       const handoverByEmp = new Map(handovers.map((h) => [h.employee_id, h]));
 
-      const combined = (empRes.data || []).map((emp) => ({
+      const empRows = empRes.data || [];
+      const orderByAsc = [...empRows].sort(
+        (a, b) =>
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
+          a.id.localeCompare(b.id)
+      );
+      const seqMap = new Map(orderByAsc.map((row, idx) => [row.id, idx + 1]));
+
+      const combined = empRows.map((emp) => ({
         ...emp,
+        pickup_code: buildPickupCode(emp.full_name, seqMap.get(emp.id) || 1),
         gift: giftsByEmp.get(emp.id) || null,
         qr_token: qrByEmp.get(emp.id) || null,
         message: msgByEmp.get(emp.id) || null,
@@ -254,7 +264,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Employee ID is required' });
       }
 
-      const cleanName = stripHonorific(full_name || '');
+      const cleanName = formatDisplayName(full_name || '');
       const cleanDesig = sanitizeText(designation || '');
       if (!cleanName || !cleanDesig) {
         return res.status(400).json({ error: 'Full name and designation are required' });

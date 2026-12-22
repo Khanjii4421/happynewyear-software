@@ -88,6 +88,7 @@ export interface PublicMessage {
 }
 
 export interface EmployeeWithDetails extends Employee {
+  pickup_code?: string;
   gift: Gift | null;
   gift_handover: GiftHandover | null;
   qr_token: QrToken | null;
@@ -102,6 +103,7 @@ export interface EmployeePortalPayload {
     full_name: string;
     designation: string;
     personalized_greeting: string;
+    pickup_code: string;
   };
   qr_token: {
     token: string;

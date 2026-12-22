@@ -27,10 +27,12 @@ import {
   Clock,
   Send,
   AlertTriangle,
+  CopyPlus,
+  Music2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { extractApiError, parseJsonSafe } from '../lib/http';
-import { getCleanInitials, stripHonorific } from '../lib/names';
+import { formatDisplayName, getCleanInitials } from '../lib/names';
 import type {
   ActivityItem,
   AdminStats,
@@ -146,6 +148,7 @@ export function AdminDashboard() {
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
   const [settingsError, setSettingsError] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingMusic, setUploadingMusic] = useState(false);
 
   const authHeaders = useMemo(
     () => ({
@@ -349,6 +352,21 @@ export function AdminDashboard() {
       gift_description: '',
       gift_price: '',
       gift_image_url: '',
+    });
+    setModalOpen(true);
+  };
+
+  const openDuplicateModal = (emp: EmployeeWithDetails) => {
+    setEditingEmp(null);
+    setModalError('');
+    setFormState({
+      full_name: formatDisplayName(emp.full_name),
+      designation: emp.designation,
+      personalized_greeting: emp.personalized_greeting,
+      gift_name: emp.gift?.gift_name || '',
+      gift_description: emp.gift?.gift_description || '',
+      gift_price: emp.gift?.gift_price || '',
+      gift_image_url: emp.gift?.gift_image_url || '',
     });
     setModalOpen(true);
   };
@@ -583,11 +601,11 @@ export function AdminDashboard() {
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !settings) return;
+  const uploadAndSaveLogoFile = async (file: File) => {
+    if (!settings) return;
     setUploadingLogo(true);
     setSettingsError('');
+    setPageError('');
     try {
       const ext = file.name.split('.').pop() || 'png';
       const path = `logo-${Date.now()}.${ext}`;
@@ -595,15 +613,66 @@ export function AdminDashboard() {
         upsert: true,
       });
       if (error) {
-        setSettingsError(`Logo upload failed: ${error.message}`);
+        const msg = `Logo upload failed: ${error.message}`;
+        setSettingsError(msg);
+        setPageError(msg);
         return;
       }
       const { data } = supabase.storage.from('company-assets').getPublicUrl(path);
-      setSettings({ ...settings, logo_url: data.publicUrl });
+      const nextSettings = { ...settings, logo_url: data.publicUrl };
+      setSettings(nextSettings);
+
+      // Persist immediately so QR Codes tab upload takes effect right away
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify(nextSettings),
+      });
+      if (res.status === 401) {
+        await handleUnauthorized();
+        return;
+      }
+      const parsed = await parseJsonSafe<{ settings?: CompanySettings; error?: string }>(res);
+      if (res.ok && parsed.data?.settings) {
+        setSettings(parsed.data.settings);
+      }
     } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : 'Logo upload failed.');
+      const msg = err instanceof Error ? err.message : 'Logo upload failed.';
+      setSettingsError(msg);
+      setPageError(msg);
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await uploadAndSaveLogoFile(file);
+  };
+
+  const handleMusicUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !settings) return;
+    setUploadingMusic(true);
+    setSettingsError('');
+    try {
+      const ext = file.name.split('.').pop() || 'mp3';
+      const path = `music-${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from('company-assets').upload(path, file, {
+        upsert: true,
+      });
+      if (error) {
+        setSettingsError(`Music upload failed: ${error.message}`);
+        return;
+      }
+      const { data } = supabase.storage.from('company-assets').getPublicUrl(path);
+      setSettings({ ...settings, music_url: data.publicUrl, enable_music: true });
+      setSettingsSavedMsg('Music uploaded! Click Save Settings to apply it across the portal.');
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Music upload failed.');
+    } finally {
+      setUploadingMusic(false);
     }
   };
 
@@ -877,7 +946,7 @@ export function AdminDashboard() {
                             </span>
                             <div className="min-w-0 flex-1">
                               <p className="text-xs leading-snug text-[#111820]">
-                                <span className="font-semibold">{stripHonorific(item.employee_name)}</span>{' '}
+                                <span className="font-semibold">{formatDisplayName(item.employee_name)}</span>{' '}
                                 <span className="text-[#111820]/65">{item.label.toLowerCase()}</span>
                               </p>
                               <p className="text-[11px] text-[#111820]/45 mt-0.5">
@@ -957,6 +1026,7 @@ export function AdminDashboard() {
                   <thead className="border-b border-[#111820]/10 bg-[#E9E2D5]/55 text-[11px] uppercase tracking-wider text-[#111820]/65">
                     <tr>
                       <th className="px-5 py-4">Employee</th>
+                      <th className="px-5 py-4">Code</th>
                       <th className="px-5 py-4">Private Gift</th>
                       <th className="px-5 py-4">Scan Status</th>
                       <th className="px-5 py-4">Message Status</th>
@@ -975,8 +1045,13 @@ export function AdminDashboard() {
                       return (
                         <tr key={emp.id} className="hover:bg-[#F7F5F0]/60">
                           <td className="px-5 py-4">
-                            <p className="font-semibold text-[#111820]">{emp.full_name}</p>
+                            <p className="font-semibold text-[#111820]">{formatDisplayName(emp.full_name)}</p>
                             <p className="text-xs text-[#111820]/55">{emp.designation}</p>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="inline-flex rounded-lg bg-[#111820] px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[#E8CE94]">
+                              {emp.pickup_code || '—'}
+                            </span>
                           </td>
                           <td className="px-5 py-4">
                             <p className="font-medium text-[#111820]">
@@ -1019,6 +1094,14 @@ export function AdminDashboard() {
                                 <ExternalLink className="h-4 w-4" />
                               </a>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => openDuplicateModal(emp)}
+                              className="inline-flex p-2 text-[#9E7E43] hover:text-[#111820] cursor-pointer"
+                              title="Add another card / gift for this person"
+                            >
+                              <CopyPlus className="h-4 w-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditModal(emp)}
@@ -1096,9 +1179,14 @@ export function AdminDashboard() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="font-heading text-xl font-semibold text-[#111820] truncate">
-                              {emp.full_name}
+                              {formatDisplayName(emp.full_name)}
                             </p>
-                            <p className="text-xs text-[#111820]/55">{emp.designation}</p>
+                            <p className="text-xs text-[#111820]/55">
+                              {emp.designation}
+                              {emp.pickup_code && (
+                                <span className="ml-2 font-semibold text-[#9E7E43]">• {emp.pickup_code}</span>
+                              )}
+                            </p>
                           </div>
                           <span
                             className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${HANDOVER_BADGE[status]}`}
@@ -1193,6 +1281,7 @@ export function AdminDashboard() {
             employees={employees}
             settings={settings}
             onRegenerate={handleRegenerateQr}
+            onUploadLogo={uploadAndSaveLogoFile}
           />
         )}
 
@@ -1337,8 +1426,11 @@ export function AdminDashboard() {
                     return (
                       <tr key={emp.id}>
                         <td className="px-5 py-3.5">
-                          <p className="font-semibold">{emp.full_name}</p>
-                          <p className="text-xs text-[#111820]/50">{emp.designation}</p>
+                          <p className="font-semibold">{formatDisplayName(emp.full_name)}</p>
+                          <p className="text-xs text-[#111820]/50">
+                            {emp.designation}
+                            {emp.pickup_code && ` • ${emp.pickup_code}`}
+                          </p>
                         </td>
                         <td className="px-5 py-3.5 text-xs font-semibold">
                           {emp.qr_token?.scan_count || 0}
@@ -1573,13 +1665,37 @@ export function AdminDashboard() {
                   </label>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#111820]/65 mb-1">
-                    Background Music URL (optional)
+                <div className="space-y-3">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#111820]/65">
+                    Background Music (Upload Audio File or Paste URL)
                   </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#C6A66B]/60 bg-[#F7F5F0] px-4 py-2.5 text-xs font-semibold text-[#111820] hover:border-[#C6A66B] cursor-pointer">
+                      <Music2 className="h-4 w-4 text-[#C6A66B]" />
+                      <span>{uploadingMusic ? 'Uploading...' : settings.music_url ? 'Replace Music File' : 'Upload Music (MP3 / WAV)'}</span>
+                      <input
+                        type="file"
+                        accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                        onChange={handleMusicUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {settings.music_url && (
+                      <button
+                        type="button"
+                        onClick={() => setSettings({ ...settings, music_url: '', enable_music: false })}
+                        className="text-xs text-red-600 hover:underline cursor-pointer"
+                      >
+                        Remove Music
+                      </button>
+                    )}
+                  </div>
+                  {settings.music_url && (
+                    <audio controls src={settings.music_url} className="w-full h-9" />
+                  )}
                   <input
                     type="url"
-                    placeholder="https://example.com/celebration.mp3"
+                    placeholder="Or paste direct audio URL (https://example.com/celebration.mp3)"
                     value={settings.music_url || ''}
                     onChange={(e) => setSettings({ ...settings, music_url: e.target.value })}
                     className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
@@ -1639,14 +1755,40 @@ export function AdminDashboard() {
               Gift details remain private inside the admin console and are never shown to the employee.
             </p>
             <form onSubmit={handleSaveEmployee} className="mt-5 space-y-3.5">
-              <input
-                type="text"
-                required
-                placeholder="Full Name"
-                value={formState.full_name}
-                onChange={(e) => setFormState({ ...formState, full_name: e.target.value })}
-                className="w-full rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
-              />
+              <div className="flex gap-2">
+                <select
+                  aria-label="Title"
+                  value={
+                    /^(Mr|Miss|Mrs|Ms|Dr)\.?\s+/i.test(formState.full_name)
+                      ? (formState.full_name.match(/^(Mr|Miss|Mrs|Ms|Dr)/i)?.[1] || 'Mr')
+                      : ''
+                  }
+                  onChange={(e) => {
+                    const title = e.target.value;
+                    const bare = formState.full_name.replace(/^(Mr|Miss|Mrs|Ms|Dr)\.?\s+/i, '').trim();
+                    setFormState({
+                      ...formState,
+                      full_name: title ? (bare ? `${title} ${bare}` : `${title} `) : bare,
+                    });
+                  }}
+                  className="rounded-xl border border-[#111820]/15 bg-white px-3 py-2.5 text-sm"
+                >
+                  <option value="">Title</option>
+                  <option value="Mr">Mr</option>
+                  <option value="Miss">Miss</option>
+                  <option value="Mrs">Mrs</option>
+                  <option value="Ms">Ms</option>
+                  <option value="Dr">Dr</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  placeholder="Full Name (e.g. Mr Bilal Yousaf or Miss Sara Ali)"
+                  value={formState.full_name}
+                  onChange={(e) => setFormState({ ...formState, full_name: e.target.value })}
+                  className="flex-1 rounded-xl border border-[#111820]/15 bg-white px-4 py-2.5 text-sm"
+                />
+              </div>
               <input
                 type="text"
                 required
@@ -1848,6 +1990,10 @@ export function AdminDashboard() {
               </div>
               <div className="rounded-2xl bg-white p-3.5 border border-[#111820]/10">
                 <p className="text-[10px] uppercase tracking-wider text-[#111820]/50">QR & Message Status</p>
+                <p className="mt-1 text-xs">
+                  Secret Gift Code:{' '}
+                  <strong className="text-[#9E7E43]">{detailEmp.pickup_code || '—'}</strong>
+                </p>
                 <p className="mt-1 text-xs">Scans: {detailEmp.qr_token?.scan_count || 0}</p>
                 <p className="text-xs">Message: {detailEmp.message ? `${detailEmp.message.status} — “${detailEmp.message.message}”` : 'Not submitted'}</p>
                 <p className="text-xs mt-1">

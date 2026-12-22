@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
-import { Download, Printer, RefreshCw, Files, Copy, Check, Info, QrCode } from 'lucide-react';
-import { stripHonorific } from '../lib/names';
+import { Download, Printer, RefreshCw, Files, Copy, Check, QrCode, Upload } from 'lucide-react';
+import { formatDisplayName, stripHonorific } from '../lib/names';
 import type { CompanySettings, EmployeeWithDetails } from '../types/database';
+
+type LogoTone = 'auto-dark' | 'original' | 'dark' | 'gold' | 'white';
 
 interface AdminQrSheetProps {
   employees: EmployeeWithDetails[];
   settings: CompanySettings | null;
   onRegenerate: (employeeId: string) => Promise<void>;
+  onUploadLogo?: (file: File) => Promise<void>;
 }
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://happynewyear-software.vercel.app';
@@ -38,8 +41,67 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 }
 
 /**
- * Draws a delicate botanical sage leaf branch matching the editorial reference card.
+ * Prepares logo canvas with NO border/NO background box.
+ * Automatically darkens pure-white logos (like white "LOGO" text) to charcoal #1D2024
+ * so they remain crisp and completely legible on the warm cream card.
  */
+function prepareLogoCanvas(img: HTMLImageElement, tone: LogoTone): HTMLCanvasElement {
+  const w = img.naturalWidth || img.width || 300;
+  const h = img.naturalHeight || img.height || 100;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.drawImage(img, 0, 0, w, h);
+
+  if (tone === 'original') return c;
+
+  let tintColor: string | null = null;
+  if (tone === 'dark') tintColor = '#1D2024';
+  if (tone === 'gold') tintColor = '#A58246';
+  if (tone === 'white') tintColor = '#FFFFFF';
+
+  if (tone === 'auto-dark') {
+    try {
+      const sampleW = Math.min(w, 200);
+      const sampleH = Math.min(h, 200);
+      const sc = document.createElement('canvas');
+      sc.width = sampleW;
+      sc.height = sampleH;
+      const sctx = sc.getContext('2d');
+      if (sctx) {
+        sctx.drawImage(img, 0, 0, sampleW, sampleH);
+        const data = sctx.getImageData(0, 0, sampleW, sampleH).data;
+        let opaqueCount = 0;
+        let lumSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const a = data[i + 3];
+          if (a > 40) {
+            opaqueCount++;
+            lumSum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          }
+        }
+        if (opaqueCount > 0 && lumSum / opaqueCount > 210) {
+          tintColor = '#1D2024';
+        }
+      }
+    } catch {
+      // Fallback safely if image is cross-origin tainted
+    }
+  }
+
+  if (tintColor) {
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = tintColor;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  return c;
+}
+
 function drawLeafBranch(
   ctx: CanvasRenderingContext2D,
   originX: number,
@@ -55,7 +117,6 @@ function drawLeafBranch(
   ctx.rotate((angleDeg * Math.PI) / 180);
   ctx.scale(scale, scale);
 
-  // Curved main stem
   const stemLen = 280;
   ctx.strokeStyle = veinColor;
   ctx.lineWidth = 4;
@@ -77,7 +138,6 @@ function drawLeafBranch(
     ctx.closePath();
     ctx.fill();
 
-    // Subtle central vein
     ctx.strokeStyle = veinColor;
     ctx.globalAlpha = 0.45;
     ctx.lineWidth = 1.6;
@@ -97,29 +157,18 @@ function drawLeafBranch(
     drawLeaf(sx, sy, -0.78 + i * 0.04, size, w);
     drawLeaf(sx, sy, 0.78 - i * 0.04, size * 0.94, w * 0.95);
   }
-  // Tip leaf
   drawLeaf(stemLen - 2, -8, -0.08, 72, 16);
 
   ctx.restore();
 }
 
-/**
- * Renders the exact botanical cream + terracotta + sage editorial QR standee card
- * matching the user's reference image, with:
- *   - Company logo at top
- *   - "HELLO 2027" + "A little surprise awaits you"
- *   - Pure unobstructed QR code inside a white + champagne-gold double frame
- *   - "Scan to reveal your New Year message & claim your hamper!"
- *   - Clean employee name (no "Mr" honorific) + optional designation
- *   - Footer label (default: "ADMIN DEPARTMENT")
- */
 async function renderEditorialQrCard(
   emp: EmployeeWithDetails,
   qrCanvas: HTMLCanvasElement,
   companyName: string,
   footerLabel: string,
   showDesignation: boolean,
-  logoImg: HTMLImageElement | null
+  logoCanvas: HTMLCanvasElement | null
 ): Promise<{ cardUrl: string; qrOnlyUrl: string }> {
   const W = 1080;
   const H = 1440;
@@ -135,11 +184,11 @@ async function renderEditorialQrCard(
     // ignore
   }
 
-  // Soft warm cream paper background
+  // Soft warm cream background
   ctx.fillStyle = '#F8F6F2';
   ctx.fillRect(0, 0, W, H);
 
-  // 1. Top-left soft blush-beige organic blob
+  // Top-left soft blush-beige organic shape
   ctx.fillStyle = '#EFE4D8';
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -149,7 +198,7 @@ async function renderEditorialQrCard(
   ctx.closePath();
   ctx.fill();
 
-  // 2. Top-right terracotta organic blob + delicate curved accent line
+  // Top-right terracotta organic shape + curved accent line
   ctx.fillStyle = '#C47A5E';
   ctx.beginPath();
   ctx.moveTo(W - 320, 0);
@@ -168,7 +217,7 @@ async function renderEditorialQrCard(
   ctx.bezierCurveTo(W - 45, 362, W - 15, 390, W + 10, 425);
   ctx.stroke();
 
-  // 3. Bottom-left soft beige backing blob + terracotta foreground blob + curved line
+  // Bottom-left beige + terracotta shapes + curved accent line
   ctx.fillStyle = '#EFE4D8';
   ctx.beginPath();
   ctx.moveTo(0, H - 460);
@@ -195,7 +244,7 @@ async function renderEditorialQrCard(
   ctx.bezierCurveTo(360, H - 95, 395, H - 35, 425, H + 10);
   ctx.stroke();
 
-  // 4. Bottom-right soft blush-beige organic blob
+  // Bottom-right soft blush-beige shape
   ctx.fillStyle = '#EFE4D8';
   ctx.beginPath();
   ctx.moveTo(W - 495, H);
@@ -205,42 +254,42 @@ async function renderEditorialQrCard(
   ctx.closePath();
   ctx.fill();
 
-  // 5. Sage botanical leaf branches (top-left & bottom-right)
+  // Sage botanical leaf sprigs
   drawLeafBranch(ctx, -18, 350, -52, 1.18, '#859A80', '#6E8469', 6);
   drawLeafBranch(ctx, W - 20, H - 350, -108, 1.12, '#859A80', '#6E8469', 5);
   drawLeafBranch(ctx, W - 75, H + 12, -138, 0.92, '#96AA91', '#7A8F75', 4);
 
-  // 6. Company Logo / Name at top center
+  // Company Logo — borderless, boxless, cleanly scaled & readable
   ctx.textAlign = 'center';
-  let titleY = 345;
-  if (logoImg) {
+  let titleY = 340;
+  if (logoCanvas && logoCanvas.width > 0 && logoCanvas.height > 0) {
     const maxH = 88;
-    const ratio = logoImg.width && logoImg.height ? logoImg.width / logoImg.height : 1;
-    const drawH = maxH;
-    const drawW = Math.min(340, drawH * ratio);
-    ctx.drawImage(logoImg, (W - drawW) / 2, 118, drawW, drawH);
-    titleY = 330;
+    const ratio = logoCanvas.width / logoCanvas.height;
+    const drawH = Math.min(maxH, 340 / Math.max(ratio, 0.25));
+    const drawW = drawH * ratio;
+    ctx.drawImage(logoCanvas, (W - drawW) / 2, 122 + (maxH - drawH) / 2, drawW, drawH);
+    titleY = 335;
   } else if (companyName) {
-    ctx.fillStyle = '#7E7467';
-    ctx.font = "600 28px 'Poppins', sans-serif";
-    drawTruncatedText(ctx, companyName.toUpperCase(), W / 2, 195, W - 240);
-    titleY = 330;
+    ctx.fillStyle = '#1D2024';
+    ctx.font = "600 32px 'Poppins', sans-serif";
+    drawTruncatedText(ctx, companyName.toUpperCase(), W / 2, 198, W - 260);
+    titleY = 335;
   }
 
-  // 7. Heading: HELLO 2027 (Poppins)
+  // Heading: HELLO 2027 (Poppins)
   ctx.fillStyle = '#1D2024';
-  ctx.font = "700 108px 'Poppins', sans-serif";
+  ctx.font = "700 104px 'Poppins', sans-serif";
   ctx.fillText('HELLO 2027', W / 2, titleY);
 
   // Subtitle: A little surprise awaits you (Calibri)
   ctx.fillStyle = '#2A2E33';
-  ctx.font = "400 42px 'Calibri', 'Segoe UI', Arial, sans-serif";
-  ctx.fillText('A little surprise awaits you', W / 2, titleY + 70);
+  ctx.font = "400 40px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('A little surprise awaits you', W / 2, titleY + 66);
 
-  // 8. PURE, CLEAN QR CODE inside crisp white + thin champagne-gold double frame
-  const outerSize = 468;
+  // PURE, CLEAN QR CODE inside white + thin champagne-gold double frame
+  const outerSize = 456;
   const outerX = (W - outerSize) / 2;
-  const outerY = 486;
+  const outerY = 472;
 
   ctx.save();
   ctx.shadowColor = 'rgba(29, 32, 36, 0.08)';
@@ -250,53 +299,44 @@ async function renderEditorialQrCard(
   ctx.fillRect(outerX, outerY, outerSize, outerSize);
   ctx.restore();
 
-  // Thin inner champagne-gold border matching reference image
   const inset = 18;
   ctx.strokeStyle = '#C5A472';
   ctx.lineWidth = 4;
-  ctx.strokeRect(
-    outerX + inset,
-    outerY + inset,
-    outerSize - inset * 2,
-    outerSize - inset * 2
-  );
+  ctx.strokeRect(outerX + inset, outerY + inset, outerSize - inset * 2, outerSize - inset * 2);
 
-  // Pure unobstructed QR code (NO monogram, NO badge inside QR)
-  const qrSize = 408;
-  ctx.drawImage(
-    qrCanvas,
-    (W - qrSize) / 2,
-    outerY + (outerSize - qrSize) / 2,
-    qrSize,
-    qrSize
-  );
+  const qrSize = 398;
+  ctx.drawImage(qrCanvas, (W - qrSize) / 2, outerY + (outerSize - qrSize) / 2, qrSize, qrSize);
 
-  // 9. Scan Call-to-Action Text (Calibri)
+  // Scan Call-to-Action Text (Calibri)
   ctx.fillStyle = '#24282C';
-  ctx.font = "400 40px 'Calibri', 'Segoe UI', Arial, sans-serif";
-  ctx.fillText('Scan to reveal your New Year', W / 2, 1052);
-  ctx.fillText('message & claim your hamper!', W / 2, 1106);
+  ctx.font = "400 38px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('Scan to reveal your New Year', W / 2, 1018);
+  ctx.fillText('message & claim your hamper!', W / 2, 1068);
 
-  // 10. Clean Employee Name (NO "Mr" honorific) + optional Designation
-  const cleanName = stripHonorific(emp.full_name);
+  // "Dear" line above + Name WITH Mr / Miss directly below!
+  const displayName = formatDisplayName(emp.full_name);
+  ctx.fillStyle = '#9E7E43';
+  ctx.font = "400 34px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('Dear', W / 2, 1152);
+
   ctx.fillStyle = '#1D2024';
   ctx.font = "700 48px 'Poppins', sans-serif";
-  drawTruncatedText(ctx, cleanName, W / 2, 1212, W - 260);
+  drawTruncatedText(ctx, displayName, W / 2, 1210, W - 260);
 
   if (showDesignation && emp.designation) {
     ctx.fillStyle = '#6E6455';
-    ctx.font = "400 28px 'Calibri', 'Segoe UI', Arial, sans-serif";
-    drawTruncatedText(ctx, emp.designation.toUpperCase(), W / 2, 1256, W - 280);
+    ctx.font = "400 26px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    drawTruncatedText(ctx, emp.designation.toUpperCase(), W / 2, 1254, W - 280);
   }
 
-  // 11. Subtle bottom department label matching reference image
+  // Footer department label
   if (footerLabel.trim()) {
     ctx.fillStyle = '#2E3236';
-    ctx.font = "400 26px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    ctx.font = "400 25px 'Calibri', 'Segoe UI', Arial, sans-serif";
     drawTruncatedText(ctx, footerLabel.trim().toUpperCase(), W / 2, 1344, W - 260);
   }
 
-  // Create pure framed QR-only PNG too (with white + gold border, zero extra text)
+  // Pure framed QR-only PNG
   const pureCanvas = document.createElement('canvas');
   pureCanvas.width = 640;
   pureCanvas.height = 640;
@@ -316,11 +356,12 @@ async function renderEditorialQrCard(
   };
 }
 
-/**
- * Editorial Botanical QR Standee generator & print sheet.
- * Strictly NEVER includes any gift assignment information.
- */
-export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheetProps) {
+export function AdminQrSheet({
+  employees,
+  settings,
+  onRegenerate,
+  onUploadLogo,
+}: AdminQrSheetProps) {
   const isLocalhost =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
@@ -330,6 +371,9 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
   );
   const [footerLabel, setFooterLabel] = useState('ADMIN DEPARTMENT');
   const [showDesignation, setShowDesignation] = useState(true);
+  const [logoTone, setLogoTone] = useState<LogoTone>('auto-dark');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+
   const [cardDataUrls, setCardDataUrls] = useState<Record<string, string>>({});
   const [qrOnlyUrls, setQrOnlyUrls] = useState<Record<string, string>>({});
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
@@ -342,9 +386,11 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
   useEffect(() => {
     let active = true;
     const generateAll = async () => {
-      const logoImg = settings?.logo_url ? await loadImage(settings.logo_url) : null;
+      const rawLogoImg = settings?.logo_url ? await loadImage(settings.logo_url) : null;
+      const preparedLogo = rawLogoImg ? prepareLogoCanvas(rawLogoImg, logoTone) : null;
       const cards: Record<string, string> = {};
       const qrs: Record<string, string> = {};
+
       for (const emp of employees) {
         if (emp.qr_token?.token) {
           try {
@@ -354,10 +400,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               width: 544,
               margin: 1,
               errorCorrectionLevel: 'M',
-              color: {
-                dark: '#000000',
-                light: '#FFFFFF',
-              },
+              color: { dark: '#000000', light: '#FFFFFF' },
             });
             const out = await renderEditorialQrCard(
               emp,
@@ -365,7 +408,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               companyName,
               footerLabel,
               showDesignation,
-              logoImg
+              preparedLogo
             );
             cards[emp.id] = out.cardUrl;
             qrs[emp.id] = out.qrOnlyUrl;
@@ -383,7 +426,15 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
     return () => {
       active = false;
     };
-  }, [employees, cleanBaseUrl, companyName, footerLabel, showDesignation, settings?.logo_url]);
+  }, [
+    employees,
+    cleanBaseUrl,
+    companyName,
+    footerLabel,
+    showDesignation,
+    settings?.logo_url,
+    logoTone,
+  ]);
 
   const safeFileBase = (emp: EmployeeWithDetails) =>
     stripHonorific(emp.full_name).replace(/[^a-zA-Z0-9]+/g, '_') || 'Employee';
@@ -447,19 +498,14 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
       const gapY = 14;
 
       employees.forEach((emp, idx) => {
-        if (idx > 0 && idx % perPage === 0) {
-          doc.addPage();
-        }
+        if (idx > 0 && idx % perPage === 0) doc.addPage();
         const pageIdx = idx % perPage;
         const col = pageIdx % cols;
         const row = Math.floor(pageIdx / cols);
         const x = marginX + col * (cardW + gapX);
         const y = marginY + row * (cardH + gapY);
-
         const cardImg = cardDataUrls[emp.id];
-        if (cardImg) {
-          doc.addImage(cardImg, 'PNG', x, y, cardW, cardH);
-        }
+        if (cardImg) doc.addImage(cardImg, 'PNG', x, y, cardW, cardH);
       });
 
       doc.save('HELLO-2027-Employee-QR-Cards.pdf');
@@ -494,10 +540,31 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               {employees.length} Printable Botanical Card{employees.length === 1 ? '' : 's'} Ready
             </p>
             <p className="text-xs text-[#111820]/60">
-              Clean pure QR image inside a champagne-gold frame, company logo, employee name (without Mr/Mrs/Ms), and customizable department footer.
+              Borderless company logo (white logos automatically darkened for readability on the cream card), pure QR code, &ldquo;Dear&rdquo; + full name with Mr/Miss, and customizable footer.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {onUploadLogo && (
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#C6A66B]/60 bg-[#F7F5F0] px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer">
+                <Upload className="h-4 w-4 text-[#9E7E43]" />
+                <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setUploadingLogo(true);
+                    try {
+                      await onUploadLogo(file);
+                    } finally {
+                      setUploadingLogo(false);
+                    }
+                  }}
+                />
+              </label>
+            )}
             <button
               type="button"
               onClick={downloadAllQrOnly}
@@ -512,7 +579,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
             >
               <Files className="h-4 w-4 text-[#C6A66B]" />
-              <span>All Cards PNG</span>
+              <span>All Cards</span>
             </button>
             <button
               type="button"
@@ -529,13 +596,13 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#111820] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
             >
               <Download className="h-4 w-4 text-[#C6A66B]" />
-              <span>{exportingPdf ? 'Building PDF...' : 'Print-Ready PDF'}</span>
+              <span>{exportingPdf ? 'Building PDF...' : 'PDF'}</span>
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-[#111820]/10 items-center">
-          <div className="md:col-span-2 flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <label
               htmlFor="qrBaseUrl"
               className="text-xs font-semibold uppercase tracking-wider text-[#111820]/65 shrink-0"
@@ -547,7 +614,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               type="url"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none"
+              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none min-w-0"
             />
           </div>
           <div className="flex items-center gap-2">
@@ -563,8 +630,28 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               value={footerLabel}
               onChange={(e) => setFooterLabel(e.target.value)}
               placeholder="ADMIN DEPARTMENT"
-              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none"
+              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none min-w-0"
             />
+          </div>
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="logoTone"
+              className="text-xs font-semibold uppercase tracking-wider text-[#111820]/65 shrink-0"
+            >
+              Logo Tone:
+            </label>
+            <select
+              id="logoTone"
+              value={logoTone}
+              onChange={(e) => setLogoTone(e.target.value as LogoTone)}
+              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none min-w-0"
+            >
+              <option value="auto-dark">Auto (Darken White Logo)</option>
+              <option value="dark">Dark Charcoal</option>
+              <option value="gold">Champagne Gold</option>
+              <option value="original">Original Color</option>
+              <option value="white">Pure White</option>
+            </select>
           </div>
         </div>
 
@@ -577,10 +664,6 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
             />
             <span>Show designation under employee name on card</span>
           </label>
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#6E6455]">
-            <Info className="h-3.5 w-3.5 text-[#9E7E43]" />
-            Honorifics (Mr/Mrs/Ms/Dr) are automatically removed from displayed names.
-          </span>
         </div>
       </div>
 
@@ -590,7 +673,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
             {cardDataUrls[emp.id] ? (
               <img
                 src={cardDataUrls[emp.id]}
-                alt={`HELLO 2027 QR Card for ${stripHonorific(emp.full_name)}`}
+                alt={`HELLO 2027 QR Card for ${formatDisplayName(emp.full_name)}`}
                 className="w-full max-w-[330px] rounded-2xl shadow-lg border border-[#EFE4D8]"
               />
             ) : (
@@ -641,6 +724,11 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
                 />
               </button>
             </div>
+            {emp.pickup_code && (
+              <p className="no-print text-[11px] font-semibold tracking-wider text-[#9E7E43]">
+                Code: {emp.pickup_code}
+              </p>
+            )}
           </div>
         ))}
       </div>

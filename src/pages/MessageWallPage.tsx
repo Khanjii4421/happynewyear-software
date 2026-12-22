@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { getCleanInitials, stripHonorific } from '../lib/names';
+import { formatDisplayName, getCleanInitials } from '../lib/names';
 import type { CompanySettings, PublicMessage } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
@@ -170,7 +170,7 @@ export function MessageWallPage() {
                   </div>
                   <div className="min-w-0">
                     <p className="font-heading text-xl font-semibold leading-tight text-[#111820] truncate">
-                      {stripHonorific(msg.employee_name)}
+                      {formatDisplayName(msg.employee_name)}
                     </p>
                     <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
                       {msg.designation}

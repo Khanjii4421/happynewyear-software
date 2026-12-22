@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'node:crypto';
 import {
+  buildPickupCode,
   buildPublicSettings,
+  formatDisplayName,
   getClientOrRespond,
   getErrorMessage,
-  stripHonorific,
 } from '../_lib/supabaseAdmin.js';
 
 /**
@@ -40,12 +41,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ error: 'QR code not found or inactive' });
     }
 
-    const [empRes, msgRes, settingsRes] = await Promise.all([
+    const [empRes, allEmpOrderRes, msgRes, settingsRes] = await Promise.all([
       client
         .from('employees')
-        .select('full_name, designation, personalized_greeting')
+        .select('id, full_name, designation, personalized_greeting')
         .eq('id', qrRow.employee_id)
         .maybeSingle(),
+      client
+        .from('employees')
+        .select('id')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true }),
       client
         .from('public_messages')
         .select('message, status, created_at')
@@ -60,6 +66,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!empRes.data) {
       return res.status(404).json({ error: 'Employee record not found' });
     }
+
+    const orderIdx = (allEmpOrderRes.data || []).findIndex((r) => r.id === empRes.data!.id);
+    const pickupCode = buildPickupCode(empRes.data.full_name, orderIdx >= 0 ? orderIdx + 1 : 1);
 
     // Record scan event without duplicating employee or message
     const now = new Date().toISOString();
@@ -103,9 +112,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({
       employee: {
-        full_name: stripHonorific(empRes.data.full_name),
+        full_name: formatDisplayName(empRes.data.full_name),
         designation: empRes.data.designation,
         personalized_greeting: empRes.data.personalized_greeting || '',
+        pickup_code: pickupCode,
       },
       qr_token: {
         token: qrRow.token,

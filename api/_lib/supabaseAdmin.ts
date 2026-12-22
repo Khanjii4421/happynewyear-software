@@ -124,6 +124,41 @@ export function stripHonorific(rawName: string): string {
   return clean || sanitizeText(rawName || '');
 }
 
+export function formatDisplayName(rawName: string): string {
+  const trimmed = sanitizeText(rawName || '');
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(mr|mrs|ms|miss|dr|engr|prof|mx|sir|madam)\.?\s+(.*)$/i);
+  if (match) {
+    const map: Record<string, string> = {
+      mr: 'Mr',
+      mrs: 'Mrs',
+      ms: 'Ms',
+      miss: 'Miss',
+      dr: 'Dr',
+      engr: 'Engr',
+      prof: 'Prof',
+      mx: 'Mx',
+      sir: 'Sir',
+      madam: 'Madam',
+    };
+    return `${map[match[1].toLowerCase()] || match[1]} ${match[2].trim()}`;
+  }
+  return trimmed;
+}
+
+export function buildPickupCode(rawName: string, sequenceNumber: number): string {
+  const clean = stripHonorific(rawName);
+  const parts = clean.split(/\s+/).filter(Boolean);
+  let initials = 'NY';
+  if (parts.length === 1) {
+    initials = parts[0].slice(0, 2).toUpperCase().padEnd(2, 'X');
+  } else if (parts.length >= 2) {
+    initials = `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  const padded = String(Math.max(1, sequenceNumber)).padStart(3, '0');
+  return `${initials}-${padded}`;
+}
+
 export function sanitizeUrl(input: string): string {
   const trimmed = (input || '').trim();
   if (!trimmed) return '';

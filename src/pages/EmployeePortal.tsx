@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   Gift,
+  Music2,
   Pencil,
   Sparkles,
   User,
@@ -12,7 +13,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { extractApiError, parseJsonSafe } from '../lib/http';
-import { stripHonorific } from '../lib/names';
+import { formatDisplayName } from '../lib/names';
+import { unlockAndCelebrateSound } from '../lib/fireworkAudio';
 import type { EmployeePortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
@@ -28,20 +30,20 @@ export function EmployeePortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState<ScreenStep>('welcome');
+  const [codeRevealed, setCodeRevealed] = useState(false);
 
   const [burstTrigger, setBurstTrigger] = useState(0);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
+  const [sfxEnabled, setSfxEnabled] = useState(true);
   const [musicPlaying, setMusicPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!token) {
-      return;
-    }
+    if (!token) return;
     let active = true;
 
     fetch(`/api/portal/${encodeURIComponent(token)}`)
@@ -49,10 +51,7 @@ export function EmployeePortal() {
         const parsed = await parseJsonSafe<EmployeePortalPayload & { error?: string }>(res);
         if (!res.ok || !parsed.data) {
           throw new Error(
-            extractApiError(
-              parsed.data,
-              `Unable to verify your invitation (HTTP ${res.status})`
-            )
+            extractApiError(parsed.data, `Unable to verify your invitation (HTTP ${res.status})`)
           );
         }
         return parsed.data;
@@ -62,6 +61,7 @@ export function EmployeePortal() {
         setData(payload);
         if (payload.submission) {
           setScreen('success');
+          setCodeRevealed(true);
         }
         if (payload.settings) {
           const s = payload.settings;
@@ -115,6 +115,28 @@ export function EmployeePortal() {
     return () => ctx.revert();
   }, [data, screen]);
 
+  const startMusicIfConfigured = () => {
+    if (audioRef.current && data?.settings.enable_music && data.settings.music_url && !musicPlaying) {
+      audioRef.current
+        .play()
+        .then(() => setMusicPlaying(true))
+        .catch(() => {});
+    }
+  };
+
+  const handleLetsCelebrate = () => {
+    if (sfxEnabled) unlockAndCelebrateSound();
+    startMusicIfConfigured();
+    setBurstTrigger((prev) => prev + 1);
+    setScreen('celebration');
+  };
+
+  const handleBoxRevealed = () => {
+    setCodeRevealed(true);
+    setBurstTrigger((prev) => prev + 1);
+    if (sfxEnabled) unlockAndCelebrateSound();
+  };
+
   const handleSubmitMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -135,10 +157,7 @@ export function EmployeePortal() {
       const res = await fetch('/api/portal/message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          message: trimmed,
-        }),
+        body: JSON.stringify({ token, message: trimmed }),
       });
       const parsed = await parseJsonSafe<{
         submission?: EmployeePortalPayload['submission'];
@@ -153,6 +172,7 @@ export function EmployeePortal() {
           extractApiError(parsed.data, `Could not submit your message (HTTP ${res.status})`)
         );
       }
+      if (sfxEnabled) unlockAndCelebrateSound();
       setScreen('success');
       setBurstTrigger((prev) => prev + 1);
     } catch (err) {
@@ -173,6 +193,14 @@ export function EmployeePortal() {
         .then(() => setMusicPlaying(true))
         .catch(() => {});
     }
+  };
+
+  const toggleSfx = () => {
+    setSfxEnabled((prev) => {
+      const next = !prev;
+      if (next) unlockAndCelebrateSound();
+      return next;
+    });
   };
 
   if (loading) {
@@ -212,10 +240,10 @@ export function EmployeePortal() {
 
   const { employee, settings } = data;
   const animationsEnabled = settings.enable_animations;
-  const cleanFullName = stripHonorific(employee.full_name);
+  const displayName = formatDisplayName(employee.full_name);
+  const pickupCode = employee.pickup_code || 'NY-001';
   const personalGreeting = employee.personalized_greeting || settings.default_greeting;
 
-  // Split New Year title cleanly if it matches "HAPPY NEW YEAR 2027"
   const titleUpper = settings.new_year_title.trim();
   const isDefaultTitle = titleUpper.toUpperCase() === 'HAPPY NEW YEAR 2027';
 
@@ -226,23 +254,37 @@ export function EmployeePortal() {
         enabled={animationsEnabled}
         burstTrigger={burstTrigger}
         fireworks={screen === 'welcome' || screen === 'celebration' || screen === 'success'}
+        soundEnabled={sfxEnabled && animationsEnabled}
       />
 
-      {settings.enable_music && settings.music_url && (
-        <>
-          <audio ref={audioRef} src={settings.music_url} loop preload="none" />
-          <button
-            type="button"
-            onClick={toggleMusic}
-            aria-label={musicPlaying ? 'Mute background music' : 'Play background music'}
-            className="fixed bottom-5 right-5 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/50 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
-          >
-            {musicPlaying ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-          </button>
-        </>
-      )}
+      {/* Sound Controls (Fireworks Sound + Optional Uploaded Music) */}
+      <div className="fixed bottom-5 right-5 z-40 flex items-center gap-2">
+        {settings.enable_music && settings.music_url && (
+          <>
+            <audio ref={audioRef} src={settings.music_url} loop preload="none" />
+            <button
+              type="button"
+              onClick={toggleMusic}
+              aria-label={musicPlaying ? 'Pause background music' : 'Play background music'}
+              title={musicPlaying ? 'Pause music' : 'Play music'}
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/55 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
+            >
+              <Music2 className={`h-4 w-4 ${musicPlaying ? 'text-[#F3DEAA]' : 'opacity-45'}`} />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={toggleSfx}
+          aria-label={sfxEnabled ? 'Mute firework sounds' : 'Enable firework sounds'}
+          title={sfxEnabled ? 'Mute fireworks sound' : 'Turn on fireworks sound'}
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/55 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
+        >
+          {sfxEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5 opacity-55" />}
+        </button>
+      </div>
 
-      {/* Company Logo Header */}
+      {/* Company Logo Header (borderless, no box) */}
       <header className="relative z-20 mx-auto w-full max-w-2xl px-6 pt-7 pb-2 flex flex-col items-center justify-center text-center">
         {(settings.logo_url || settings.company_name) && (
           <div className="flex items-center gap-3">
@@ -250,7 +292,7 @@ export function EmployeePortal() {
               <img
                 src={settings.logo_url}
                 alt={settings.company_name || 'Company Logo'}
-                className="h-10 sm:h-12 w-auto object-contain drop-shadow-[0_4px_14px_rgba(198,166,107,0.3)]"
+                className="h-10 sm:h-12 w-auto object-contain"
               />
             )}
             {settings.company_name && (
@@ -262,12 +304,11 @@ export function EmployeePortal() {
         )}
       </header>
 
-      {/* Main Animated Stage */}
       <main
         ref={stageRef}
         className="relative z-20 mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-5 py-6"
       >
-        {/* Screen 1 — Premium Welcome */}
+        {/* Screen 1 — Welcome */}
         {screen === 'welcome' && (
           <section className="w-full text-center flex flex-col items-center">
             {isDefaultTitle ? (
@@ -284,7 +325,6 @@ export function EmployeePortal() {
               </h1>
             )}
 
-            {/* Gold Star Ornament Divider */}
             <div className="stage-stagger my-5 flex items-center justify-center gap-3 w-52">
               <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C6A66B]" />
               <span className="text-[#E8CE94] text-sm">★</span>
@@ -298,22 +338,20 @@ export function EmployeePortal() {
               {settings.welcome_description}
             </p>
 
-            {/* Personalized Welcome Glass Card */}
+            {/* Personalized Greeting Card: "Dear" above, "Mr Bilal Yousaf" / "Miss ..." below */}
             <div className="stage-stagger midnight-glass mt-7 w-full rounded-3xl px-6 py-5 sm:px-8">
-              <p className="font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
-                Dear {cleanFullName}!
+              <p className="text-xs uppercase tracking-[0.26em] text-[#E8CE94]">Dear</p>
+              <p className="mt-0.5 font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
+                {displayName}
               </p>
-              <p className="mt-1.5 text-sm text-[#E8CE94]/90 leading-relaxed">
+              <p className="mt-2.5 text-sm text-[#E8CE94]/90 leading-relaxed">
                 {personalGreeting}
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => {
-                setScreen('celebration');
-                setBurstTrigger((prev) => prev + 1);
-              }}
+              onClick={handleLetsCelebrate}
               className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
             >
               <span>Let&apos;s Celebrate</span>
@@ -322,11 +360,16 @@ export function EmployeePortal() {
           </section>
         )}
 
-        {/* Screen 2 — Decorative Celebration (NO Digital Gift Reveal) */}
+        {/* Screen 2 — Interactive Gift Box (Click → Lid Opens → Flips & Reveals Pickup Code like BY-002) */}
         {screen === 'celebration' && (
           <section className="w-full text-center flex flex-col items-center">
-            <div className="stage-stagger">
-              <GiftBox3D animationsEnabled={animationsEnabled} />
+            <div className="stage-stagger w-full flex justify-center">
+              <GiftBox3D
+                pickupCode={pickupCode}
+                animationsEnabled={animationsEnabled}
+                alreadyRevealed={codeRevealed}
+                onRevealComplete={handleBoxRevealed}
+              />
             </div>
 
             <div className="stage-stagger my-3 flex items-center justify-center gap-3 w-40">
@@ -335,22 +378,24 @@ export function EmployeePortal() {
               <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C6A66B]" />
             </div>
 
-            <h2 className="stage-stagger font-heading text-3xl sm:text-4xl font-semibold leading-tight gold-text">
+            <h2 className="stage-stagger font-heading text-2xl sm:text-3xl font-semibold leading-tight gold-text">
               {settings.celebration_heading || 'A Little Celebration, A Big Thank You!'}
             </h2>
-            <p className="stage-stagger mt-3 max-w-sm text-sm sm:text-base text-[#F7F5F0]/80 leading-relaxed">
+            <p className="stage-stagger mt-2 max-w-sm text-sm text-[#F7F5F0]/80 leading-relaxed">
               {settings.celebration_description ||
                 'Your presence makes our team special. Share a New Year wish with us!'}
             </p>
 
-            <button
-              type="button"
-              onClick={() => setScreen('form')}
-              className="stage-stagger gold-btn mt-8 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
-            >
-              <span>Leave Your Message</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            {codeRevealed && (
+              <button
+                type="button"
+                onClick={() => setScreen('form')}
+                className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+              >
+                <span>Leave Your Message</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
           </section>
         )}
 
@@ -361,7 +406,6 @@ export function EmployeePortal() {
               onSubmit={handleSubmitMessage}
               className="stage-stagger midnight-glass relative w-full rounded-[2rem] px-6 pb-8 pt-12 sm:px-9"
             >
-              {/* Perched luxury gift emblem */}
               <div className="absolute -top-7 left-1/2 -translate-x-1/2 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F3DEAA] via-[#C6A66B] to-[#9B7A3E] text-[#111820] shadow-[0_10px_28px_rgba(198,166,107,0.5)] border border-[#FFF5D9]/50">
                 <Gift className="h-7 w-7" />
               </div>
@@ -374,7 +418,6 @@ export function EmployeePortal() {
               </p>
 
               <div className="mt-7 space-y-4">
-                {/* Auto-filled Read-Only Employee Name */}
                 <div className="flex items-start gap-3.5 rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner">
                   <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E9E2D5] text-[#111820]">
                     <User className="h-4 w-4" />
@@ -391,13 +434,12 @@ export function EmployeePortal() {
                       type="text"
                       readOnly
                       aria-readonly="true"
-                      value={cleanFullName}
+                      value={displayName}
                       className="mt-0.5 w-full bg-transparent text-base font-medium text-[#111820] focus:outline-none cursor-default"
                     />
                   </div>
                 </div>
 
-                {/* New Year Message Textarea */}
                 <div className="rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner focus-within:ring-2 focus-within:ring-[#C6A66B]">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <label
@@ -449,28 +491,37 @@ export function EmployeePortal() {
           </section>
         )}
 
-        {/* Screen 4 — Success Screen */}
+        {/* Screen 4 — Success */}
         {screen === 'success' && (
           <section className="w-full text-center flex flex-col items-center">
             <div className="stage-stagger relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#E8CE94] bg-[#C6A66B]/15 shadow-[0_0_50px_rgba(232,206,148,0.45)]">
               <Check className="h-12 w-12 text-[#F3DEAA]" strokeWidth={2.8} />
             </div>
 
-            <h2 className="stage-stagger mt-7 font-heading text-3xl sm:text-5xl font-semibold leading-tight gold-text">
+            <h2 className="stage-stagger mt-7 font-heading text-3xl sm:text-4xl font-semibold leading-tight gold-text">
               YOUR MESSAGE HAS BEEN RECEIVED!
             </h2>
 
-            <p className="stage-stagger mt-4 text-sm sm:text-base text-[#F7F5F0]/85">
-              Thank you for being part of our team.
+            <div className="stage-stagger midnight-glass mt-5 rounded-2xl px-7 py-4 border border-[#C6A66B]/55">
+              <p className="text-[10px] uppercase tracking-[0.26em] text-[#E8CE94]">
+                Your Pickup Code
+              </p>
+              <p className="mt-1 font-heading text-3xl font-bold tracking-[0.14em] gold-text select-all">
+                {pickupCode}
+              </p>
+            </div>
+
+            <p className="stage-stagger mt-5 text-sm sm:text-base text-[#F7F5F0]/85">
+              Thank you for being part of our team, {displayName}.
             </p>
-            <p className="stage-stagger mt-3 max-w-sm font-heading text-lg sm:text-xl italic text-[#E8CE94]">
+            <p className="stage-stagger mt-2 max-w-sm font-heading text-lg italic text-[#E8CE94]">
               {settings.success_screen_message ||
                 'May 2027 bring happiness, success and unforgettable memories!'}
             </p>
 
             <Link
               to="/messages"
-              className="stage-stagger gold-btn mt-8 inline-flex items-center gap-2.5 rounded-full px-8 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
+              className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-8 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
             >
               <span>View Message Wall</span>
               <ArrowRight className="h-4 w-4" />

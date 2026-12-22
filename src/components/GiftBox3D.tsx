@@ -1,66 +1,52 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
-import { Sparkles } from 'lucide-react';
 
 interface GiftBox3DProps {
-  giftName: string;
-  giftDescription: string;
-  giftImageUrl?: string;
-  alreadyRevealed?: boolean;
   animationsEnabled: boolean;
-  onRevealComplete: () => void;
 }
 
-export function GiftBox3D({
-  giftName,
-  giftDescription,
-  giftImageUrl,
-  alreadyRevealed = false,
-  animationsEnabled,
-  onRevealComplete,
-}: GiftBox3DProps) {
+/**
+ * Strictly decorative matte-black & champagne-gold 3D celebration gift box.
+ * Does NOT open, reveal, or reference any employee gift data.
+ */
+export function GiftBox3D({ animationsEnabled }: GiftBox3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const lidRef = useRef<HTMLDivElement | null>(null);
-  const ribbonVRef = useRef<HTMLDivElement | null>(null);
-  const ribbonHRef = useRef<HTMLDivElement | null>(null);
   const bowRef = useRef<HTMLDivElement | null>(null);
-  const revealCardRef = useRef<HTMLDivElement | null>(null);
-
-  const [isOpening, setIsOpening] = useState(false);
-  const [isRevealed, setIsRevealed] = useState(alreadyRevealed);
+  const raysRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (alreadyRevealed) {
-      setIsRevealed(true);
-      return;
-    }
-
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!animationsEnabled || prefersReduced) return;
 
     const ctx = gsap.context(() => {
-      // 1. Gift box smoothly appears
       gsap.fromTo(
         boxRef.current,
-        { opacity: 0, y: 30, scale: 0.9 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.9, ease: 'power3.out' }
+        { opacity: 0, y: 28, scale: 0.9 },
+        { opacity: 1, y: 0, scale: 1, duration: 1, ease: 'power3.out' }
       );
 
-      // 2. Gift box gently floats
       gsap.to(boxRef.current, {
-        y: -10,
-        duration: 2.4,
+        y: -11,
+        duration: 2.6,
         repeat: -1,
         yoyo: true,
         ease: 'sine.inOut',
       });
 
-      // 3. Ribbon has subtle realistic movement
       gsap.to(bowRef.current, {
-        scale: 1.04,
+        scale: 1.05,
         rotation: 1.5,
-        duration: 1.8,
+        duration: 2,
+        repeat: -1,
+        yoyo: true,
+        ease: 'sine.inOut',
+      });
+
+      gsap.to(raysRef.current, {
+        opacity: 0.65,
+        scale: 1.08,
+        duration: 2.8,
         repeat: -1,
         yoyo: true,
         ease: 'sine.inOut',
@@ -68,180 +54,55 @@ export function GiftBox3D({
     }, containerRef);
 
     return () => ctx.revert();
-  }, [alreadyRevealed, animationsEnabled]);
-
-  const handleOpenGift = () => {
-    if (isOpening || isRevealed) return;
-    setIsOpening(true);
-
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!animationsEnabled || prefersReduced) {
-      setIsRevealed(true);
-      onRevealComplete();
-      return;
-    }
-
-    const tl = gsap.timeline({
-      onComplete: () => {
-        setIsRevealed(true);
-        onRevealComplete();
-      },
-    });
-
-    // Kill floating tween before opening
-    gsap.killTweensOf(boxRef.current);
-    gsap.killTweensOf(bowRef.current);
-
-    // 4. Gently shakes
-    tl.to(boxRef.current, {
-      rotation: -3,
-      duration: 0.08,
-      repeat: 5,
-      yoyo: true,
-      ease: 'power1.inOut',
-    })
-      .to(boxRef.current, { rotation: 0, duration: 0.08 })
-      // 5. Ribbon unties and opens
-      .to([ribbonVRef.current, ribbonHRef.current], {
-        scaleX: 1.25,
-        opacity: 0,
-        duration: 0.45,
-        ease: 'power2.out',
-      })
-      // 6. Bow moves away
-      .to(
-        bowRef.current,
-        {
-          y: -50,
-          scale: 0.6,
-          opacity: 0,
-          duration: 0.45,
-          ease: 'back.in(1.4)',
-        },
-        '<'
-      )
-      // 7. Gift box lid opens
-      .to(lidRef.current, {
-        y: -75,
-        rotationX: 35,
-        rotationZ: -8,
-        opacity: 0,
-        duration: 0.65,
-        ease: 'power3.out',
-      })
-      // 8. Box fades down slightly as reveal card rises
-      .to(
-        boxRef.current,
-        {
-          scale: 0.9,
-          opacity: 0.15,
-          duration: 0.5,
-          ease: 'power2.out',
-        },
-        '-=0.3'
-      );
-  };
-
-  useEffect(() => {
-    if (!isRevealed || !revealCardRef.current) return;
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!animationsEnabled || prefersReduced) return;
-
-    gsap.fromTo(
-      revealCardRef.current,
-      { opacity: 0, y: 24, scale: 0.94 },
-      { opacity: 1, y: 0, scale: 1, duration: 0.75, ease: 'power3.out' }
-    );
-  }, [isRevealed, animationsEnabled]);
+  }, [animationsEnabled]);
 
   return (
-    <div ref={containerRef} className="relative flex flex-col items-center justify-center py-6">
-      {!isRevealed ? (
-        <div className="flex flex-col items-center">
-          <button
-            type="button"
-            onClick={handleOpenGift}
-            disabled={isOpening}
-            aria-label="Open your personalized New Year gift"
-            className="perspective-1000 group relative cursor-pointer focus:outline-none"
-          >
-            <div
-              ref={boxRef}
-              className="preserve-3d relative flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center"
-            >
-              {/* Shadow */}
-              <div className="absolute -bottom-6 h-5 w-36 rounded-full bg-[#111820]/15 blur-md transition-transform duration-300 group-hover:scale-110" />
+    <div ref={containerRef} className="relative flex flex-col items-center justify-center py-6 select-none">
+      {/* Radiant champagne-gold halo backlight */}
+      <div
+        ref={raysRef}
+        className="pointer-events-none absolute h-64 w-64 sm:h-80 sm:w-80 rounded-full bg-[radial-gradient(circle,rgba(232,206,148,0.42)_0%,rgba(198,166,107,0.16)_42%,transparent_72%)] blur-xl opacity-45"
+        aria-hidden="true"
+      />
 
-              {/* Box Base */}
-              <div className="relative h-36 w-40 sm:h-42 sm:w-48 rounded-2xl bg-gradient-to-br from-[#1B2632] via-[#111820] to-[#0B1016] shadow-2xl border border-[#C6A66B]/30 overflow-hidden">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(198,166,107,0.18),transparent_60%)]" />
-                {/* Vertical Ribbon */}
-                <div
-                  ref={ribbonVRef}
-                  className="absolute inset-y-0 left-1/2 w-7 -translate-x-1/2 bg-gradient-to-r from-[#B39256] via-[#DFC389] to-[#B39256] shadow-inner"
-                />
-                {/* Horizontal Ribbon */}
-                <div
-                  ref={ribbonHRef}
-                  className="absolute inset-x-0 top-1/2 h-7 -translate-y-1/2 bg-gradient-to-b from-[#B39256] via-[#DFC389] to-[#B39256] shadow-inner"
-                />
-              </div>
-
-              {/* Box Lid */}
-              <div
-                ref={lidRef}
-                className="absolute top-2 sm:top-3 h-10 w-44 sm:w-52 rounded-xl bg-gradient-to-br from-[#233140] via-[#151E28] to-[#0E151C] shadow-lg border border-[#C6A66B]/40"
-              >
-                <div className="absolute inset-y-0 left-1/2 w-7 -translate-x-1/2 bg-gradient-to-r from-[#B39256] via-[#DFC389] to-[#B39256]" />
-              </div>
-
-              {/* Luxury Bow */}
-              <div
-                ref={bowRef}
-                className="absolute -top-3 left-1/2 -translate-x-1/2 flex items-center justify-center"
-              >
-                <div className="h-7 w-9 -rotate-12 rounded-full border-4 border-[#DFC389] bg-[#C6A66B]/30 shadow-md" />
-                <div className="h-4 w-4 rounded-full bg-[#DFC389] shadow-sm z-10 -mx-2" />
-                <div className="h-7 w-9 rotate-12 rounded-full border-4 border-[#DFC389] bg-[#C6A66B]/30 shadow-md" />
-              </div>
-            </div>
-          </button>
-
-          <p className="mt-8 text-sm tracking-widest uppercase text-[#111820]/60 font-medium animate-pulse">
-            Tap the gift box to unwrap
-          </p>
-        </div>
-      ) : (
+      {/* Luxury 3D matte-black & champagne-gold gift box */}
+      <div className="perspective-1000 relative" aria-hidden="true">
         <div
-          ref={revealCardRef}
-          className="luxury-glass w-full max-w-md rounded-3xl p-7 sm:p-9 text-center"
+          ref={boxRef}
+          className="preserve-3d relative flex h-48 w-48 sm:h-56 sm:w-56 items-center justify-center"
         >
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#C6A66B]/15 text-[#C6A66B]">
-            <Sparkles className="h-6 w-6" />
+          {/* Ground shadow */}
+          <div className="absolute -bottom-5 h-6 w-40 rounded-full bg-black/65 blur-lg" />
+
+          {/* Box Body */}
+          <div className="relative h-36 w-40 sm:h-44 sm:w-48 rounded-2xl bg-gradient-to-br from-[#232830] via-[#12161D] to-[#080B0F] shadow-[0_28px_50px_-10px_rgba(0,0,0,0.85)] border border-[#C6A66B]/35 overflow-hidden">
+            {/* Subtle gold dust speckle texture */}
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_24%_22%,rgba(232,206,148,0.28)_0,transparent_18%),radial-gradient(circle_at_76%_72%,rgba(198,166,107,0.2)_0,transparent_22%),radial-gradient(circle_at_30%_75%,rgba(232,206,148,0.16)_0,transparent_12%)]" />
+            {/* Vertical Satin Gold Ribbon */}
+            <div className="absolute inset-y-0 left-1/2 w-7 sm:w-8 -translate-x-1/2 bg-gradient-to-r from-[#9D7B3E] via-[#F2DCA6] to-[#A68446] shadow-[0_0_18px_rgba(198,166,107,0.35)]" />
+            {/* Horizontal Satin Gold Ribbon */}
+            <div className="absolute inset-x-0 top-1/2 h-6 sm:h-7 -translate-y-1/2 bg-gradient-to-b from-[#9D7B3E] via-[#F2DCA6] to-[#A68446] shadow-[0_0_14px_rgba(198,166,107,0.28)]" />
+            {/* Subtle edge specular highlight */}
+            <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#F3DEAA]/55 to-transparent" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#C6A66B]">
-            Your Assigned Gift
-          </p>
-          <h3 className="mt-2 font-heading text-3xl sm:text-4xl font-semibold text-[#111820]">
-            {giftName}
-          </h3>
-          {giftImageUrl && (
-            <div className="mt-5 overflow-hidden rounded-2xl border border-[#C6A66B]/20 bg-[#E9E2D5]/40">
-              <img
-                src={giftImageUrl}
-                alt={giftName}
-                className="mx-auto max-h-52 w-full object-cover"
-                loading="lazy"
-              />
-            </div>
-          )}
-          {giftDescription && (
-            <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#111820]/75">
-              {giftDescription}
-            </p>
-          )}
+
+          {/* Box Lid */}
+          <div className="absolute top-3 sm:top-4 h-11 w-44 sm:w-52 rounded-xl bg-gradient-to-br from-[#2B323C] via-[#171C24] to-[#0A0E13] shadow-[0_12px_26px_rgba(0,0,0,0.65)] border border-[#E8CE94]/45 overflow-hidden">
+            <div className="absolute inset-y-0 left-1/2 w-7 sm:w-8 -translate-x-1/2 bg-gradient-to-r from-[#9D7B3E] via-[#F2DCA6] to-[#A68446]" />
+            <div className="absolute inset-x-0 bottom-0 h-[1px] bg-gradient-to-r from-transparent via-[#E8CE94]/40 to-transparent" />
+          </div>
+
+          {/* Sculpted Satin Champagne Bow */}
+          <div
+            ref={bowRef}
+            className="absolute -top-4 left-1/2 -translate-x-1/2 flex items-end justify-center"
+          >
+            <div className="h-9 w-12 -rotate-[18deg] rounded-[50%_50%_50%_18%] border-[5px] border-[#F0D89F] bg-gradient-to-br from-[#C6A66B]/65 to-[#8C6B32]/50 shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
+            <div className="z-10 -mx-3 mb-1 h-5 w-5 rounded-full bg-gradient-to-br from-[#FFF2CA] via-[#D9B979] to-[#9B7A3E] shadow-[0_2px_10px_rgba(232,206,148,0.65)]" />
+            <div className="h-9 w-12 rotate-[18deg] rounded-[50%_50%_18%_50%] border-[5px] border-[#F0D89F] bg-gradient-to-bl from-[#C6A66B]/65 to-[#8C6B32]/50 shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -7,13 +7,17 @@ export interface CompanySettings {
   welcome_description: string;
   default_greeting: string;
   gift_section_heading: string;
+  celebration_heading: string;
+  celebration_description: string;
   claim_form_heading: string;
   claim_button_text: string;
   success_screen_message: string;
   footer_text: string;
   message_wall_heading: string;
+  message_wall_subtitle: string;
   enable_animations: boolean;
   enable_music: boolean;
+  enable_handover_sound: boolean;
   music_url: string;
   theme_primary: string;
   theme_background: string;
@@ -39,8 +43,23 @@ export interface Gift {
   employee_id: string;
   gift_name: string;
   gift_description: string;
+  gift_price: string;
   gift_image_url: string;
+  signed_image_url?: string;
   created_at: string;
+  updated_at: string;
+}
+
+export type GiftHandoverStatus = 'assigned' | 'ready_for_handover' | 'handed_over';
+
+export interface GiftHandover {
+  id: string;
+  employee_id: string;
+  gift_id: string | null;
+  status: GiftHandoverStatus;
+  handed_over_at: string | null;
+  handed_over_by: string | null;
+  notes: string;
   updated_at: string;
 }
 
@@ -56,54 +75,75 @@ export interface QrToken {
   created_at: string;
 }
 
-export interface GiftClaim {
-  id: string;
-  employee_id: string;
-  gift_id: string;
-  qr_token_id: string;
-  claimed_name: string;
-  message: string;
-  claimed_at: string;
-}
-
 export interface PublicMessage {
   id: string;
-  gift_claim_id: string;
-  employee_id: string;
+  gift_claim_id?: string | null;
+  employee_id?: string;
   employee_name: string;
   designation: string;
   message: string;
   status: 'pending' | 'approved' | 'rejected' | 'hidden';
   created_at: string;
+  updated_at?: string;
 }
 
 export interface EmployeeWithDetails extends Employee {
   gift: Gift | null;
+  gift_handover: GiftHandover | null;
   qr_token: QrToken | null;
-  gift_claim: GiftClaim | null;
+  message: PublicMessage | null;
 }
 
-export interface PortalPayload {
+/**
+ * Strictly public employee payload — NEVER contains gift assignment data.
+ */
+export interface EmployeePortalPayload {
   employee: {
-    id: string;
     full_name: string;
     designation: string;
     personalized_greeting: string;
   };
-  gift: {
-    id: string;
-    gift_name: string;
-    gift_description: string;
-    gift_image_url: string;
-  };
   qr_token: {
     token: string;
-    gift_revealed_at: string | null;
   };
-  claim: {
-    claimed_at: string;
-    claimed_name: string;
+  submission: {
     message: string;
+    status: PublicMessage['status'];
+    created_at: string;
   } | null;
-  settings: CompanySettings;
+  settings: Omit<CompanySettings, 'id' | 'enable_handover_sound' | 'updated_at'>;
+}
+
+export interface AdminStats {
+  totalEmployees: number;
+  totalQrCodes: number;
+  totalScanned: number;
+  notScanned: number;
+  messagesSubmitted: number;
+  pendingApproval: number;
+  approvedMessages: number;
+  giftsHandedOver: number;
+}
+
+export interface ChartPoint {
+  label: string;
+  scanned: number;
+  messages: number;
+  handedOver: number;
+}
+
+export interface ActivityItem {
+  type: 'scan' | 'message' | 'handover';
+  employee_name: string;
+  timestamp: string;
+  label: string;
+}
+
+export interface ScanLogEntry {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  designation: string;
+  scanned_at: string;
+  user_agent: string;
 }

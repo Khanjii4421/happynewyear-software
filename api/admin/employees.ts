@@ -2,8 +2,10 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   generateSecureToken,
   getErrorMessage,
+  isMissingRelationError,
   parseBody,
   requireAdmin,
+  resolveGiftImageUrl,
   sanitizeText,
   sanitizeUrl,
 } from '../_lib/supabaseAdmin.js';
@@ -15,6 +17,7 @@ interface EmployeeBody {
   personalized_greeting?: string;
   gift_name?: string;
   gift_description?: string;
+  gift_price?: string;
   gift_image_url?: string;
 }
 
@@ -25,30 +28,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { client } = admin;
 
     if (req.method === 'GET') {
-      const [empRes, giftRes, qrRes, claimRes] = await Promise.all([
+      const [empRes, giftRes, qrRes, msgRes, handoverRes] = await Promise.all([
         client.from('employees').select('*').order('created_at', { ascending: false }),
         client.from('gifts').select('*'),
         client.from('qr_tokens').select('*'),
-        client.from('gift_claims').select('*'),
+        client.from('public_messages').select('*'),
+        client.from('gift_handovers').select('*'),
       ]);
 
-      const firstError = empRes.error || giftRes.error || qrRes.error || claimRes.error;
-      if (firstError) {
-        return res.status(500).json({ error: firstError.message });
+      const coreError = empRes.error || giftRes.error || qrRes.error || msgRes.error;
+      if (coreError) {
+        return res.status(500).json({ error: coreError.message });
       }
 
-      const giftsByEmp = new Map((giftRes.data || []).map((g) => [g.employee_id, g]));
+      const handovers =
+        handoverRes.error && isMissingRelationError(handoverRes.error)
+          ? []
+          : handoverRes.data || [];
+
+      if (handoverRes.error && !isMissingRelationError(handoverRes.error)) {
+        return res.status(500).json({ error: handoverRes.error.message });
+      }
+
+      const giftsRaw = giftRes.data || [];
+      const giftsWithSigned = await Promise.all(
+        giftsRaw.map(async (g) => ({
+          ...g,
+          gift_price: typeof g.gift_price === 'string' ? g.gift_price : '',
+          signed_image_url: await resolveGiftImageUrl(client, g.gift_image_url),
+        }))
+      );
+
+      const giftsByEmp = new Map(giftsWithSigned.map((g) => [g.employee_id, g]));
       const qrByEmp = new Map((qrRes.data || []).map((q) => [q.employee_id, q]));
-      const claimByEmp = new Map((claimRes.data || []).map((c) => [c.employee_id, c]));
+      const msgByEmp = new Map((msgRes.data || []).map((m) => [m.employee_id, m]));
+      const handoverByEmp = new Map(handovers.map((h) => [h.employee_id, h]));
 
       const combined = (empRes.data || []).map((emp) => ({
         ...emp,
         gift: giftsByEmp.get(emp.id) || null,
         qr_token: qrByEmp.get(emp.id) || null,
-        gift_claim: claimByEmp.get(emp.id) || null,
+        message: msgByEmp.get(emp.id) || null,
+        gift_handover: handoverByEmp.get(emp.id) || null,
       }));
 
-      return res.status(200).json({ employees: combined });
+      return res.status(200).json({
+        employees: combined,
+        migrationMissing: Boolean(handoverRes.error && isMissingRelationError(handoverRes.error)),
+      });
     }
 
     if (req.method === 'POST') {
@@ -58,6 +85,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         personalized_greeting,
         gift_name,
         gift_description,
+        gift_price,
         gift_image_url,
       } = parseBody<EmployeeBody>(req);
 
@@ -68,7 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!cleanName || !cleanDesig || !cleanGiftName) {
         return res
           .status(400)
-          .json({ error: 'Full name, designation, and gift name are required' });
+          .json({ error: 'Full name, designation, and assigned gift name are required' });
       }
 
       const rawImgUrl = (gift_image_url || '').trim();
@@ -76,7 +104,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (rawImgUrl && !safeImgUrl) {
         return res
           .status(400)
-          .json({ error: 'Gift image URL must be a valid http:// or https:// URL' });
+          .json({ error: 'Gift image must be a valid http://, https://, or private asset path' });
       }
 
       const { data: emp, error: empErr } = await client
@@ -94,28 +122,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const token = generateSecureToken();
+      const giftPayload: Record<string, unknown> = {
+        employee_id: emp.id,
+        gift_name: cleanGiftName,
+        gift_description: sanitizeText(gift_description || ''),
+        gift_image_url: safeImgUrl,
+      };
+      if (gift_price !== undefined) {
+        giftPayload.gift_price = sanitizeText(gift_price || '');
+      }
 
-      const [giftRes, qrRes] = await Promise.all([
-        client
-          .from('gifts')
-          .insert({
-            employee_id: emp.id,
-            gift_name: cleanGiftName,
-            gift_description: sanitizeText(gift_description || ''),
-            gift_image_url: safeImgUrl,
-          })
-          .select('*')
-          .single(),
-        client
-          .from('qr_tokens')
-          .insert({
-            employee_id: emp.id,
-            token,
-            is_active: true,
-          })
-          .select('*')
-          .single(),
-      ]);
+      let giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
+      // Fallback if gift_price column not migrated yet
+      if (giftRes.error && isMissingRelationError(giftRes.error) && 'gift_price' in giftPayload) {
+        delete giftPayload.gift_price;
+        giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
+      }
+
+      const qrRes = await client
+        .from('qr_tokens')
+        .insert({
+          employee_id: emp.id,
+          token,
+          is_active: true,
+        })
+        .select('*')
+        .single();
 
       if (giftRes.error || qrRes.error) {
         await client.from('employees').delete().eq('id', emp.id);
@@ -127,12 +159,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
+      // Create gift_handovers record (non-fatal if migration 002 hasn't run yet)
+      let handoverData = null;
+      const handoverRes = await client
+        .from('gift_handovers')
+        .upsert(
+          {
+            employee_id: emp.id,
+            gift_id: giftRes.data.id,
+            status: 'assigned',
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'employee_id' }
+        )
+        .select('*')
+        .single();
+      if (!handoverRes.error) {
+        handoverData = handoverRes.data;
+      }
+
       return res.status(201).json({
         employee: {
           ...emp,
-          gift: giftRes.data,
+          gift: {
+            ...giftRes.data,
+            signed_image_url: await resolveGiftImageUrl(client, giftRes.data.gift_image_url),
+          },
           qr_token: qrRes.data,
-          gift_claim: null,
+          message: null,
+          gift_handover: handoverData,
         },
       });
     }
@@ -145,6 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         personalized_greeting,
         gift_name,
         gift_description,
+        gift_price,
         gift_image_url,
       } = parseBody<EmployeeBody>(req);
 
@@ -163,17 +219,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (rawImgUrl && !safeImgUrl) {
         return res
           .status(400)
-          .json({ error: 'Gift image URL must be a valid http:// or https:// URL' });
-      }
-
-      const { data: existingClaim, error: claimCheckErr } = await client
-        .from('gift_claims')
-        .select('id')
-        .eq('employee_id', id)
-        .maybeSingle();
-
-      if (claimCheckErr) {
-        return res.status(500).json({ error: claimCheckErr.message });
+          .json({ error: 'Gift image must be a valid http://, https://, or private asset path' });
       }
 
       const { error: empErr } = await client
@@ -190,18 +236,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(500).json({ error: empErr.message });
       }
 
-      // Only allow changing gift details before the employee claims it
-      if (!existingClaim && gift_name?.trim()) {
-        const { error: giftErr } = await client.from('gifts').upsert(
-          {
-            employee_id: id,
-            gift_name: sanitizeText(gift_name),
-            gift_description: sanitizeText(gift_description || ''),
-            gift_image_url: safeImgUrl,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'employee_id' }
-        );
+      // Keep public_messages display name/designation in sync if already submitted
+      await client
+        .from('public_messages')
+        .update({
+          employee_name: cleanName,
+          designation: cleanDesig,
+        })
+        .eq('employee_id', id);
+
+      if (gift_name?.trim()) {
+        const giftPayload: Record<string, unknown> = {
+          employee_id: id,
+          gift_name: sanitizeText(gift_name),
+          gift_description: sanitizeText(gift_description || ''),
+          gift_image_url: safeImgUrl,
+          updated_at: new Date().toISOString(),
+        };
+        if (gift_price !== undefined) {
+          giftPayload.gift_price = sanitizeText(gift_price || '');
+        }
+        let giftErr = (
+          await client.from('gifts').upsert(giftPayload, { onConflict: 'employee_id' })
+        ).error;
+        if (giftErr && isMissingRelationError(giftErr) && 'gift_price' in giftPayload) {
+          delete giftPayload.gift_price;
+          giftErr = (
+            await client.from('gifts').upsert(giftPayload, { onConflict: 'employee_id' })
+          ).error;
+        }
         if (giftErr) {
           return res.status(500).json({ error: giftErr.message });
         }

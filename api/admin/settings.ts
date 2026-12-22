@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   getErrorMessage,
+  isMissingRelationError,
   parseBody,
   requireAdmin,
   sanitizeUrl,
@@ -14,13 +15,17 @@ const ALLOWED_FIELDS = [
   'welcome_description',
   'default_greeting',
   'gift_section_heading',
+  'celebration_heading',
+  'celebration_description',
   'claim_form_heading',
   'claim_button_text',
   'success_screen_message',
   'footer_text',
   'message_wall_heading',
+  'message_wall_subtitle',
   'enable_animations',
   'enable_music',
+  'enable_handover_sound',
   'music_url',
   'theme_primary',
   'theme_background',
@@ -30,6 +35,13 @@ const ALLOWED_FIELDS = [
   'font_heading',
   'font_body',
 ] as const;
+
+const NEW_SCHEMA_ONLY_FIELDS = [
+  'celebration_heading',
+  'celebration_description',
+  'message_wall_subtitle',
+  'enable_handover_sound',
+];
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -61,17 +73,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    const { data, error } = await client
+    let result = await client
       .from('company_settings')
       .upsert(updates, { onConflict: 'id' })
       .select('*')
       .single();
 
-    if (error) {
-      return res.status(500).json({ error: error.message });
+    if (result.error && isMissingRelationError(result.error)) {
+      const legacyUpdates = { ...updates };
+      for (const k of NEW_SCHEMA_ONLY_FIELDS) {
+        delete legacyUpdates[k];
+      }
+      result = await client
+        .from('company_settings')
+        .upsert(legacyUpdates, { onConflict: 'id' })
+        .select('*')
+        .single();
     }
 
-    return res.status(200).json({ settings: data });
+    if (result.error) {
+      return res.status(500).json({ error: result.error.message });
+    }
+
+    return res.status(200).json({ settings: result.data });
   } catch (err) {
     return res.status(500).json({ error: getErrorMessage(err) });
   }

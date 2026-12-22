@@ -1,35 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'node:crypto';
-import { getClientOrRespond, getErrorMessage } from '../_lib/supabaseAdmin.js';
+import {
+  buildPublicSettings,
+  getClientOrRespond,
+  getErrorMessage,
+} from '../_lib/supabaseAdmin.js';
 
-const DEFAULT_SETTINGS = {
-  id: 1,
-  company_name: '',
-  logo_url: '',
-  new_year_title: 'HAPPY NEW YEAR 2027',
-  welcome_heading: 'A New Year. A New Beginning.',
-  welcome_description: 'A Special Surprise Awaits You!',
-  default_greeting: 'Wishing you happiness, growth, and unforgettable moments in 2027.',
-  gift_section_heading: 'Your Personalized Gift',
-  claim_form_heading: 'Claim Your Gift',
-  claim_button_text: 'CLAIM MY GIFT',
-  success_screen_message:
-    'Thank you for being part of our team. Wishing you happiness, success, and unforgettable moments in 2027.',
-  footer_text: 'New Year Celebration 2027',
-  message_wall_heading: 'New Year Wishes & Reflections',
-  enable_animations: true,
-  enable_music: false,
-  music_url: '',
-  theme_primary: '#111820',
-  theme_background: '#F7F5F0',
-  theme_accent: '#C6A66B',
-  theme_surface: '#E9E2D5',
-  theme_sage: '#A6B1A0',
-  font_heading: 'Cormorant Garamond',
-  font_body: 'Plus Jakarta Sans',
-  updated_at: new Date().toISOString(),
-};
-
+/**
+ * Public Employee QR verification endpoint.
+ * SECURITY: Strictly NEVER queries or returns assigned gifts or gift_handovers data.
+ */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     if (req.method !== 'GET') {
@@ -47,7 +27,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const { data: qrRow, error: qrError } = await client
       .from('qr_tokens')
-      .select('id, employee_id, token, is_active, first_scanned_at, scan_count, gift_revealed_at')
+      .select('id, employee_id, token, is_active, first_scanned_at, scan_count')
       .eq('token', token)
       .eq('is_active', true)
       .maybeSingle();
@@ -59,20 +39,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ error: 'QR code not found or inactive' });
     }
 
-    const [empRes, giftRes, claimRes, settingsRes] = await Promise.all([
+    const [empRes, msgRes, settingsRes] = await Promise.all([
       client
         .from('employees')
-        .select('id, full_name, designation, personalized_greeting')
+        .select('full_name, designation, personalized_greeting')
         .eq('id', qrRow.employee_id)
         .maybeSingle(),
       client
-        .from('gifts')
-        .select('id, gift_name, gift_description, gift_image_url')
-        .eq('employee_id', qrRow.employee_id)
-        .maybeSingle(),
-      client
-        .from('gift_claims')
-        .select('claimed_at, claimed_name, message')
+        .from('public_messages')
+        .select('message, status, created_at')
         .eq('employee_id', qrRow.employee_id)
         .maybeSingle(),
       client.from('company_settings').select('*').eq('id', 1).maybeSingle(),
@@ -85,7 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ error: 'Employee record not found' });
     }
 
-    // Record scan event without duplicating employee or claim
+    // Record scan event without duplicating employee or message
     const now = new Date().toISOString();
     const userAgentHeader = req.headers['user-agent'];
     const userAgent = (typeof userAgentHeader === 'string' ? userAgentHeader : '').slice(0, 250);
@@ -126,19 +101,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     return res.status(200).json({
-      employee: empRes.data,
-      gift: giftRes.data || {
-        id: '',
-        gift_name: 'Special New Year Gift',
-        gift_description: '',
-        gift_image_url: '',
+      employee: {
+        full_name: empRes.data.full_name,
+        designation: empRes.data.designation,
+        personalized_greeting: empRes.data.personalized_greeting || '',
       },
       qr_token: {
         token: qrRow.token,
-        gift_revealed_at: qrRow.gift_revealed_at,
       },
-      claim: claimRes.data || null,
-      settings: settingsRes.data || DEFAULT_SETTINGS,
+      submission: msgRes.data
+        ? {
+            message: msgRes.data.message,
+            status: msgRes.data.status,
+            created_at: msgRes.data.created_at,
+          }
+        : null,
+      settings: buildPublicSettings(settingsRes.data as Record<string, unknown> | null),
     });
   } catch (err) {
     return res.status(500).json({ error: getErrorMessage(err) });

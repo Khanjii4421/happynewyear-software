@@ -1,5 +1,18 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getErrorMessage, requireAdmin } from '../_lib/supabaseAdmin.js';
+import {
+  getErrorMessage,
+  isMissingRelationError,
+  requireAdmin,
+} from '../_lib/supabaseAdmin.js';
+
+function dayKey(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
+function dayLabel(key: string): string {
+  const dt = new Date(`${key}T00:00:00Z`);
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -11,50 +24,91 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const { client } = admin;
-    const [empRes, qrRes, claimRes, msgRes, logsRes] = await Promise.all([
+    const [empRes, qrRes, msgRes, logsRes, handoverRes] = await Promise.all([
       client.from('employees').select('id, full_name, designation'),
-      client.from('qr_tokens').select('employee_id, first_scanned_at, gift_revealed_at'),
+      client.from('qr_tokens').select('employee_id, first_scanned_at'),
       client
-        .from('gift_claims')
-        .select('employee_id, claimed_name, claimed_at')
-        .order('claimed_at', { ascending: false }),
-      client.from('public_messages').select('id, status'),
+        .from('public_messages')
+        .select('id, employee_id, employee_name, status, created_at')
+        .order('created_at', { ascending: false }),
       client
         .from('scan_logs')
         .select('employee_id, scanned_at')
         .order('scanned_at', { ascending: false })
-        .limit(10),
+        .limit(50),
+      client
+        .from('gift_handovers')
+        .select('employee_id, status, handed_over_at, updated_at'),
     ]);
 
-    const firstError =
-      empRes.error || qrRes.error || claimRes.error || msgRes.error || logsRes.error;
-    if (firstError) {
-      return res.status(500).json({ error: firstError.message });
+    const coreError = empRes.error || qrRes.error || msgRes.error || logsRes.error;
+    if (coreError) {
+      return res.status(500).json({ error: coreError.message });
+    }
+
+    const handovers =
+      handoverRes.error && isMissingRelationError(handoverRes.error)
+        ? []
+        : handoverRes.data || [];
+
+    if (handoverRes.error && !isMissingRelationError(handoverRes.error)) {
+      return res.status(500).json({ error: handoverRes.error.message });
     }
 
     const employees = empRes.data || [];
     const qrTokens = qrRes.data || [];
-    const claims = claimRes.data || [];
     const messages = msgRes.data || [];
+    const logs = logsRes.data || [];
 
     const totalEmployees = employees.length;
-    const totalQrGenerated = qrTokens.length;
+    const totalQrCodes = qrTokens.length;
     const totalScanned = qrTokens.filter((q) => q.first_scanned_at !== null).length;
     const notScanned = Math.max(0, totalEmployees - totalScanned);
-    const giftsRevealed = qrTokens.filter((q) => q.gift_revealed_at !== null).length;
-    const giftsClaimed = claims.length;
-    const pendingClaims = Math.max(0, totalEmployees - giftsClaimed);
+    const messagesSubmitted = messages.length;
+    const pendingApproval = messages.filter((m) => m.status === 'pending').length;
     const approvedMessages = messages.filter((m) => m.status === 'approved').length;
+    const giftsHandedOver = handovers.filter((h) => h.status === 'handed_over').length;
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
+
+    // Build 7-day cumulative live activity chart series from real database timestamps
+    const today = new Date();
+    const keys: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+      keys.push(d.toISOString().slice(0, 10));
+    }
+
+    const chartSeries = keys.map((k) => {
+      const scanned = qrTokens.filter((q) => q.first_scanned_at && dayKey(q.first_scanned_at) <= k).length;
+      const msgs = messages.filter((m) => dayKey(m.created_at) <= k).length;
+      const handed = handovers.filter(
+        (h) => h.status === 'handed_over' && h.handed_over_at && dayKey(h.handed_over_at) <= k
+      ).length;
+      return {
+        label: dayLabel(k),
+        scanned,
+        messages: msgs,
+        handedOver: handed,
+      };
+    });
+
     const recentActivity = [
-      ...claims.slice(0, 10).map((c) => ({
-        type: 'claim' as const,
-        employee_name: c.claimed_name,
-        timestamp: c.claimed_at,
-        label: 'Claimed their gift',
+      ...messages.slice(0, 10).map((m) => ({
+        type: 'message' as const,
+        employee_name: m.employee_name,
+        timestamp: m.created_at,
+        label: 'Submitted a New Year message',
       })),
-      ...(logsRes.data || []).map((l) => ({
+      ...handovers
+        .filter((h) => h.status === 'handed_over' && h.handed_over_at)
+        .map((h) => ({
+          type: 'handover' as const,
+          employee_name: empMap.get(h.employee_id)?.full_name || 'Employee',
+          timestamp: h.handed_over_at as string,
+          label: 'Gift handed over',
+        })),
+      ...logs.slice(0, 10).map((l) => ({
         type: 'scan' as const,
         employee_name: empMap.get(l.employee_id)?.full_name || 'Employee',
         timestamp: l.scanned_at,
@@ -67,15 +121,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       stats: {
         totalEmployees,
-        totalQrGenerated,
+        totalQrCodes,
         totalScanned,
         notScanned,
-        giftsRevealed,
-        giftsClaimed,
-        pendingClaims,
+        messagesSubmitted,
+        pendingApproval,
         approvedMessages,
+        giftsHandedOver,
       },
+      chartSeries,
       recentActivity,
+      migrationMissing: Boolean(handoverRes.error && isMissingRelationError(handoverRes.error)),
     });
   } catch (err) {
     return res.status(500).json({ error: getErrorMessage(err) });

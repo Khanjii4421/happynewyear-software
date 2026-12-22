@@ -12,9 +12,12 @@ interface ApiRouteMatch {
 const STATIC_API_ROUTES: Record<string, string> = {
   '/api/admin/stats': '/api/admin/stats.ts',
   '/api/admin/employees': '/api/admin/employees.ts',
+  '/api/admin/gifts': '/api/admin/gifts.ts',
   '/api/admin/messages': '/api/admin/messages.ts',
   '/api/admin/qr': '/api/admin/qr.ts',
   '/api/admin/settings': '/api/admin/settings.ts',
+  '/api/admin/tracking': '/api/admin/tracking.ts',
+  '/api/portal/message': '/api/portal/message.ts',
   '/api/portal/claim': '/api/portal/claim.ts',
   '/api/portal/reveal': '/api/portal/reveal.ts',
 };

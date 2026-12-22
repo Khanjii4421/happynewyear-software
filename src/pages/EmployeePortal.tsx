@@ -1,52 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import gsap from 'gsap';
-import { CheckCircle2, MessageSquareHeart, Volume2, VolumeX, ArrowRight } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Gift,
+  Pencil,
+  Sparkles,
+  User,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { extractApiError, parseJsonSafe } from '../lib/http';
-import type { PortalPayload } from '../types/database';
+import type { EmployeePortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
+import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
 import { GiftBox3D } from '../components/GiftBox3D';
+
+type ScreenStep = 'welcome' | 'celebration' | 'form' | 'success';
+
+const MAX_MESSAGE_LENGTH = 300;
 
 export function EmployeePortal() {
   const { token } = useParams<{ token: string }>();
-  const [data, setData] = useState<PortalPayload | null>(null);
+  const [data, setData] = useState<EmployeePortalPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [screen, setScreen] = useState<ScreenStep>('welcome');
 
   const [burstTrigger, setBurstTrigger] = useState(0);
-  const [giftRevealed, setGiftRevealed] = useState(false);
-
-  const [employeeName, setEmployeeName] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [claimError, setClaimError] = useState('');
-  const [claimed, setClaimed] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const [musicPlaying, setMusicPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const heroRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!token) return;
-    setLoading(true);
+    if (!token) {
+      return;
+    }
+    let active = true;
+
     fetch(`/api/portal/${encodeURIComponent(token)}`)
       .then(async (res) => {
-        const parsed = await parseJsonSafe<PortalPayload & { error?: string }>(res);
+        const parsed = await parseJsonSafe<EmployeePortalPayload & { error?: string }>(res);
         if (!res.ok || !parsed.data) {
           throw new Error(
-            extractApiError(parsed.data, `Unable to load your celebration portal (HTTP ${res.status})`)
+            extractApiError(
+              parsed.data,
+              `Unable to verify your invitation (HTTP ${res.status})`
+            )
           );
         }
         return parsed.data;
       })
       .then((payload) => {
+        if (!active) return;
         setData(payload);
-        if (payload.qr_token.gift_revealed_at) {
-          setGiftRevealed(true);
-        }
-        if (payload.claim) {
-          setClaimed(true);
-          setGiftRevealed(true);
+        if (payload.submission) {
+          setScreen('success');
         }
         if (payload.settings) {
           const s = payload.settings;
@@ -57,73 +71,83 @@ export function EmployeePortal() {
           document.documentElement.style.setProperty('--color-sage', s.theme_sage);
         }
       })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [token]);
 
   useEffect(() => {
-    if (!data || !heroRef.current) return;
+    if (!data || !stageRef.current) return;
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!data.settings?.enable_animations || prefersReduced) return;
+    if (!data.settings.enable_animations || prefersReduced) return;
 
     const ctx = gsap.context(() => {
-      gsap.from('.hero-stagger', {
-        opacity: 0,
-        y: 22,
-        duration: 0.85,
-        stagger: 0.12,
-        ease: 'power3.out',
-      });
-    }, heroRef);
+      gsap.fromTo(
+        '.stage-stagger',
+        { opacity: 0, y: 20 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.72,
+          stagger: 0.1,
+          ease: 'power3.out',
+          clearProps: 'transform',
+        }
+      );
+    }, stageRef);
 
     return () => ctx.revert();
-  }, [data]);
+  }, [data, screen]);
 
-  const handleRevealComplete = () => {
-    setGiftRevealed(true);
-    setBurstTrigger((prev) => prev + 1);
-    if (token) {
-      fetch('/api/portal/reveal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      }).catch(() => {});
-    }
-  };
-
-  const handleClaimSubmit = async (e: React.FormEvent) => {
+  const handleSubmitMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    setClaimError('');
+    setSubmitError('');
 
-    if (!employeeName.trim()) {
-      setClaimError('Please enter your full name.');
+    const trimmed = message.trim();
+    if (!trimmed) {
+      setSubmitError('Please write a New Year message before submitting.');
       return;
     }
-    if (!message.trim()) {
-      setClaimError('Please write a short New Year message for the team.');
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      setSubmitError(`Message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`);
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/portal/claim', {
+      const res = await fetch('/api/portal/message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token,
-          employeeName: employeeName.trim(),
-          message: message.trim(),
+          message: trimmed,
         }),
       });
-      const parsed = await parseJsonSafe<{ error?: string }>(res);
+      const parsed = await parseJsonSafe<{
+        submission?: EmployeePortalPayload['submission'];
+        error?: string;
+      }>(res);
       if (!res.ok) {
-        throw new Error(extractApiError(parsed.data, `Could not claim gift (HTTP ${res.status})`));
+        if (res.status === 409) {
+          setScreen('success');
+          return;
+        }
+        throw new Error(
+          extractApiError(parsed.data, `Could not submit your message (HTTP ${res.status})`)
+        );
       }
-      setClaimed(true);
+      setScreen('success');
       setBurstTrigger((prev) => prev + 1);
-    } catch (err: unknown) {
-      setClaimError(err instanceof Error ? err.message : 'Something went wrong');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setSubmitting(false);
     }
@@ -135,51 +159,65 @@ export function EmployeePortal() {
       audioRef.current.pause();
       setMusicPlaying(false);
     } else {
-      audioRef.current.play().then(() => setMusicPlaying(true)).catch(() => {});
+      audioRef.current
+        .play()
+        .then(() => setMusicPlaying(true))
+        .catch(() => {});
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F5F0] px-6">
-        <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-[#C6A66B] border-t-transparent" />
-          <p className="mt-4 text-sm tracking-widest uppercase text-[#111820]/60">
-            Preparing your celebration...
-          </p>
-        </div>
+      <div className="celebration-bg min-h-screen flex flex-col items-center justify-center px-6 text-[#F7F5F0]">
+        <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#C6A66B] border-t-transparent" />
+        <p className="mt-4 text-xs tracking-[0.28em] uppercase text-[#E8CE94]/80">
+          Preparing your invitation...
+        </p>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F5F0] px-6">
-        <div className="luxury-glass max-w-md w-full rounded-3xl p-8 text-center">
-          <h1 className="font-heading text-3xl font-semibold text-[#111820]">
+      <div className="celebration-bg relative min-h-screen flex items-center justify-center px-5">
+        <LuxuryBackdrop />
+        <div className="midnight-glass relative z-20 max-w-md w-full rounded-3xl p-8 text-center">
+          <Sparkles className="mx-auto h-9 w-9 text-[#C6A66B]" />
+          <h1 className="mt-4 font-heading text-3xl font-semibold gold-text">
             Invitation Not Found
           </h1>
-          <p className="mt-3 text-sm text-[#111820]/70">
-            {error || 'This QR code is invalid or no longer active.'}
+          <p className="mt-3 text-sm text-[#F7F5F0]/75 leading-relaxed">
+            {error || 'This QR invitation link is invalid or no longer active.'}
           </p>
           <Link
-            to="/wall"
-            className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#111820] px-6 py-3 text-xs font-medium uppercase tracking-widest text-[#F7F5F0]"
+            to="/messages"
+            className="gold-btn mt-7 inline-flex items-center gap-2 rounded-full px-7 py-3 text-xs font-semibold uppercase tracking-[0.18em]"
           >
-            View New Year Message Wall
+            <span>View Message Wall</span>
+            <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
       </div>
     );
   }
 
-  const { employee, gift, settings } = data;
-  const animationsEnabled = settings?.enable_animations ?? true;
+  const { employee, settings } = data;
+  const animationsEnabled = settings.enable_animations;
+  const firstName = employee.full_name.trim().split(/\s+/)[0] || employee.full_name;
   const personalGreeting = employee.personalized_greeting || settings.default_greeting;
 
+  // Split New Year title cleanly if it matches "HAPPY NEW YEAR 2027"
+  const titleUpper = settings.new_year_title.trim();
+  const isDefaultTitle = titleUpper.toUpperCase() === 'HAPPY NEW YEAR 2027';
+
   return (
-    <div className="relative min-h-screen flex flex-col justify-between overflow-x-hidden">
-      <CelebrationCanvas enabled={animationsEnabled} burstTrigger={burstTrigger} />
+    <div className="celebration-bg relative min-h-screen flex flex-col justify-between overflow-x-hidden text-[#F7F5F0]">
+      <LuxuryBackdrop showSkyline={screen === 'welcome' || screen === 'success'} />
+      <CelebrationCanvas
+        enabled={animationsEnabled}
+        burstTrigger={burstTrigger}
+        fireworks={screen === 'welcome' || screen === 'celebration' || screen === 'success'}
+      />
 
       {settings.enable_music && settings.music_url && (
         <>
@@ -188,183 +226,251 @@ export function EmployeePortal() {
             type="button"
             onClick={toggleMusic}
             aria-label={musicPlaying ? 'Mute background music' : 'Play background music'}
-            className="fixed bottom-5 right-5 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#111820] text-[#C6A66B] shadow-lg transition hover:scale-105"
+            className="fixed bottom-5 right-5 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/50 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
           >
             {musicPlaying ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
           </button>
         </>
       )}
 
-      {/* Header with Company Logo & Name */}
-      <header className="relative z-20 mx-auto w-full max-w-4xl px-6 pt-8 pb-4 flex items-center justify-between">
-        <div className="flex items-center gap-3.5">
-          {settings.logo_url && (
-            <img
-              src={settings.logo_url}
-              alt={settings.company_name || 'Company Logo'}
-              className="h-11 sm:h-14 w-auto object-contain"
-            />
-          )}
-          {settings.company_name && (
-            <span className="font-heading text-xl sm:text-2xl font-semibold tracking-wide text-[#111820]">
-              {settings.company_name}
-            </span>
-          )}
-        </div>
-        <Link
-          to="/wall"
-          className="inline-flex items-center gap-2 rounded-full border border-[#C6A66B]/40 bg-[#F7F5F0]/80 px-4 py-2 text-xs font-medium tracking-wider uppercase text-[#111820] transition hover:border-[#C6A66B]"
-        >
-          <MessageSquareHeart className="h-3.5 w-3.5 text-[#C6A66B]" />
-          <span>Message Wall</span>
-        </Link>
-      </header>
-
-      <main ref={heroRef} className="relative z-20 mx-auto w-full max-w-3xl px-5 py-6 sm:py-10">
-        {/* Screen 1: Animated New Year Welcome */}
-        <section className="text-center">
-          <p className="hero-stagger text-xs sm:text-sm font-semibold uppercase tracking-[0.28em] text-[#C6A66B]">
-            {settings.new_year_title}
-          </p>
-          <h1 className="hero-stagger mt-3 font-heading text-4xl sm:text-6xl font-semibold leading-tight text-[#111820]">
-            {settings.welcome_heading}
-          </h1>
-          <p className="hero-stagger mt-3 text-base sm:text-lg text-[#111820]/70">
-            {settings.welcome_description}
-          </p>
-
-          <div className="hero-stagger mt-8 mx-auto max-w-xl rounded-3xl border border-[#C6A66B]/25 bg-[#E9E2D5]/45 px-6 py-6 sm:px-8">
-            <p className="text-xs uppercase tracking-[0.2em] text-[#111820]/55">
-              Prepared Exclusively For
-            </p>
-            <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-semibold text-[#111820]">
-              {employee.full_name}
-            </h2>
-            <p className="text-xs uppercase tracking-widest text-[#C6A66B] mt-0.5">
-              {employee.designation}
-            </p>
-            {personalGreeting && (
-              <p className="mt-4 text-sm sm:text-base italic leading-relaxed text-[#111820]/80">
-                “{personalGreeting}”
-              </p>
+      {/* Company Logo Header */}
+      <header className="relative z-20 mx-auto w-full max-w-2xl px-6 pt-7 pb-2 flex flex-col items-center justify-center text-center">
+        {(settings.logo_url || settings.company_name) && (
+          <div className="flex items-center gap-3">
+            {settings.logo_url && (
+              <img
+                src={settings.logo_url}
+                alt={settings.company_name || 'Company Logo'}
+                className="h-10 sm:h-12 w-auto object-contain drop-shadow-[0_4px_14px_rgba(198,166,107,0.3)]"
+              />
+            )}
+            {settings.company_name && (
+              <span className="font-heading text-lg sm:text-xl font-semibold tracking-[0.14em] uppercase text-[#F7F5F0]">
+                {settings.company_name}
+              </span>
             )}
           </div>
-        </section>
+        )}
+      </header>
 
-        {/* Screen 2: Personalized Gift Experience */}
-        <section className="mt-10 sm:mt-14">
-          <div className="text-center mb-2">
-            <h2 className="font-heading text-2xl sm:text-3xl font-medium text-[#111820]">
-              {settings.gift_section_heading}
+      {/* Main Animated Stage */}
+      <main
+        ref={stageRef}
+        className="relative z-20 mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-5 py-6"
+      >
+        {/* Screen 1 — Premium Welcome */}
+        {screen === 'welcome' && (
+          <section className="w-full text-center flex flex-col items-center">
+            {isDefaultTitle ? (
+              <h1 className="stage-stagger font-heading font-semibold leading-[0.95] tracking-[0.04em] gold-text">
+                <span className="block text-5xl sm:text-6xl">HAPPY</span>
+                <span className="block text-5xl sm:text-6xl mt-1">NEW YEAR</span>
+                <span className="block text-7xl sm:text-8xl mt-1 font-bold tracking-[0.08em]">
+                  2027
+                </span>
+              </h1>
+            ) : (
+              <h1 className="stage-stagger font-heading text-5xl sm:text-6xl font-semibold leading-tight gold-text">
+                {titleUpper}
+              </h1>
+            )}
+
+            {/* Gold Star Ornament Divider */}
+            <div className="stage-stagger my-5 flex items-center justify-center gap-3 w-52">
+              <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C6A66B]" />
+              <span className="text-[#E8CE94] text-sm">★</span>
+              <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C6A66B]" />
+            </div>
+
+            <p className="stage-stagger font-heading text-lg sm:text-xl text-[#F7F5F0]/90">
+              {settings.welcome_heading}
+            </p>
+            <p className="stage-stagger mt-1 text-sm sm:text-base text-[#F7F5F0]/75">
+              {settings.welcome_description}
+            </p>
+
+            {/* Personalized Welcome Glass Card */}
+            <div className="stage-stagger midnight-glass mt-7 w-full rounded-3xl px-6 py-5 sm:px-8">
+              <p className="font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
+                Hello {firstName}!
+              </p>
+              <p className="mt-1.5 text-sm text-[#E8CE94]/90 leading-relaxed">
+                {personalGreeting}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setScreen('celebration');
+                setBurstTrigger((prev) => prev + 1);
+              }}
+              className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+            >
+              <span>Let&apos;s Celebrate</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </section>
+        )}
+
+        {/* Screen 2 — Decorative Celebration (NO Digital Gift Reveal) */}
+        {screen === 'celebration' && (
+          <section className="w-full text-center flex flex-col items-center">
+            <div className="stage-stagger">
+              <GiftBox3D animationsEnabled={animationsEnabled} />
+            </div>
+
+            <div className="stage-stagger my-3 flex items-center justify-center gap-3 w-40">
+              <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C6A66B]" />
+              <span className="text-[#E8CE94] text-xs">★</span>
+              <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C6A66B]" />
+            </div>
+
+            <h2 className="stage-stagger font-heading text-3xl sm:text-4xl font-semibold leading-tight gold-text">
+              {settings.celebration_heading || 'A Little Celebration, A Big Thank You!'}
             </h2>
-          </div>
+            <p className="stage-stagger mt-3 max-w-sm text-sm sm:text-base text-[#F7F5F0]/80 leading-relaxed">
+              {settings.celebration_description ||
+                'Your presence makes our team special. Share a New Year wish with us!'}
+            </p>
 
-          <GiftBox3D
-            giftName={gift.gift_name}
-            giftDescription={gift.gift_description}
-            giftImageUrl={gift.gift_image_url}
-            alreadyRevealed={giftRevealed}
-            animationsEnabled={animationsEnabled}
-            onRevealComplete={handleRevealComplete}
-          />
-        </section>
+            <button
+              type="button"
+              onClick={() => setScreen('form')}
+              className="stage-stagger gold-btn mt-8 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+            >
+              <span>Leave Your Message</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </section>
+        )}
 
-        {/* Screen 3: Claim Your Gift OR Screen 4: Gift Claimed Successfully */}
-        {giftRevealed && (
-          <section className="mt-8 sm:mt-12">
-            {!claimed ? (
-              <form
-                onSubmit={handleClaimSubmit}
-                className="luxury-glass mx-auto max-w-lg rounded-3xl p-6 sm:p-9"
-              >
-                <h3 className="font-heading text-2xl sm:text-3xl font-semibold text-center text-[#111820]">
-                  {settings.claim_form_heading}
-                </h3>
-                <p className="mt-2 text-center text-xs sm:text-sm text-[#111820]/65">
-                  Confirm your name and share a New Year wish with the team.
-                </p>
+        {/* Screen 3 — New Year Message Form */}
+        {screen === 'form' && (
+          <section className="w-full pt-6">
+            <form
+              onSubmit={handleSubmitMessage}
+              className="stage-stagger midnight-glass relative w-full rounded-[2rem] px-6 pb-8 pt-12 sm:px-9"
+            >
+              {/* Perched luxury gift emblem */}
+              <div className="absolute -top-7 left-1/2 -translate-x-1/2 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F3DEAA] via-[#C6A66B] to-[#9B7A3E] text-[#111820] shadow-[0_10px_28px_rgba(198,166,107,0.5)] border border-[#FFF5D9]/50">
+                <Gift className="h-7 w-7" />
+              </div>
 
-                <div className="mt-6 space-y-5">
-                  <div>
+              <h2 className="text-center font-heading text-3xl sm:text-4xl font-semibold gold-text">
+                {settings.claim_form_heading || 'Leave Your New Year Message'}
+              </h2>
+              <p className="mt-2 text-center text-xs sm:text-sm text-[#F7F5F0]/75 leading-relaxed">
+                Share a wish, a funny thought, or a memorable message for our amazing team!
+              </p>
+
+              <div className="mt-7 space-y-4">
+                {/* Auto-filled Read-Only Employee Name */}
+                <div className="flex items-start gap-3.5 rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner">
+                  <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E9E2D5] text-[#111820]">
+                    <User className="h-4 w-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
                     <label
-                      htmlFor="employeeName"
-                      className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/70 mb-2"
+                      htmlFor="employeeNameReadonly"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#111820]/55"
                     >
                       Employee Name
                     </label>
                     <input
-                      id="employeeName"
+                      id="employeeNameReadonly"
                       type="text"
-                      required
-                      value={employeeName}
-                      onChange={(e) => setEmployeeName(e.target.value)}
-                      placeholder="Enter your full name"
-                      className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3.5 text-sm text-[#111820] placeholder:text-[#111820]/35 focus:border-[#C6A66B] focus:outline-none focus:ring-2 focus:ring-[#C6A66B]/20"
+                      readOnly
+                      aria-readonly="true"
+                      value={employee.full_name}
+                      className="mt-0.5 w-full bg-transparent text-base font-medium text-[#111820] focus:outline-none cursor-default"
                     />
                   </div>
+                </div>
 
-                  <div>
+                {/* New Year Message Textarea */}
+                <div className="rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner focus-within:ring-2 focus-within:ring-[#C6A66B]">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
                     <label
                       htmlFor="newYearMessage"
-                      className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/70 mb-2"
+                      className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#111820]/60"
                     >
-                      New Year Message
+                      <Pencil className="h-3.5 w-3.5 text-[#9E7E43]" />
+                      <span>Your New Year Message</span>
                     </label>
-                    <textarea
-                      id="newYearMessage"
-                      required
-                      rows={3}
-                      maxLength={500}
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      placeholder="May our bugs disappear before our deadlines!"
-                      className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3.5 text-sm text-[#111820] placeholder:text-[#111820]/35 focus:border-[#C6A66B] focus:outline-none focus:ring-2 focus:ring-[#C6A66B]/20"
-                    />
+                    <span className="text-[11px] font-medium text-[#111820]/45">
+                      {message.length}/{MAX_MESSAGE_LENGTH}
+                    </span>
                   </div>
+                  <textarea
+                    id="newYearMessage"
+                    required
+                    rows={4}
+                    maxLength={MAX_MESSAGE_LENGTH}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Share a wish, a funny thought or a memorable message for our team..."
+                    className="w-full resize-none bg-transparent text-sm sm:text-base leading-relaxed text-[#111820] placeholder:text-[#111820]/40 focus:outline-none"
+                  />
+                </div>
 
-                  {claimError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs sm:text-sm text-red-700"
-                    >
-                      {claimError}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full rounded-2xl bg-[#111820] py-4 px-6 text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-[#F7F5F0] shadow-lg transition hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-400/40 bg-red-950/60 px-4 py-3 text-xs text-red-200"
                   >
-                    {submitting ? 'Processing...' : settings.claim_button_text}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="luxury-glass mx-auto max-w-lg rounded-3xl p-8 sm:p-10 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#A6B1A0]/25 text-[#111820]">
-                  <CheckCircle2 className="h-8 w-8 text-[#C6A66B]" />
-                </div>
-                <h3 className="mt-5 font-heading text-3xl sm:text-4xl font-semibold text-[#111820]">
-                  YOUR GIFT HAS BEEN CLAIMED!
-                </h3>
-                <p className="mt-4 text-sm sm:text-base leading-relaxed text-[#111820]/75">
-                  {settings.success_screen_message}
-                </p>
-                <Link
-                  to="/wall"
-                  className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#111820] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-[#F7F5F0] transition hover:bg-[#1E2936]"
+                    {submitError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="gold-btn mt-2 w-full inline-flex items-center justify-center gap-2 rounded-full py-4 px-6 text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] disabled:opacity-60 cursor-pointer"
                 >
-                  <span>Visit Message Wall</span>
-                  <ArrowRight className="h-4 w-4 text-[#C6A66B]" />
-                </Link>
+                  <span>
+                    {submitting
+                      ? 'Submitting...'
+                      : settings.claim_button_text || 'SUBMIT MY MESSAGE'}
+                  </span>
+                  {!submitting && <ArrowRight className="h-4 w-4" />}
+                </button>
               </div>
-            )}
+            </form>
+          </section>
+        )}
+
+        {/* Screen 4 — Success Screen */}
+        {screen === 'success' && (
+          <section className="w-full text-center flex flex-col items-center">
+            <div className="stage-stagger relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#E8CE94] bg-[#C6A66B]/15 shadow-[0_0_50px_rgba(232,206,148,0.45)]">
+              <Check className="h-12 w-12 text-[#F3DEAA]" strokeWidth={2.8} />
+            </div>
+
+            <h2 className="stage-stagger mt-7 font-heading text-3xl sm:text-5xl font-semibold leading-tight gold-text">
+              YOUR MESSAGE HAS BEEN RECEIVED!
+            </h2>
+
+            <p className="stage-stagger mt-4 text-sm sm:text-base text-[#F7F5F0]/85">
+              Thank you for being part of our team.
+            </p>
+            <p className="stage-stagger mt-3 max-w-sm font-heading text-lg sm:text-xl italic text-[#E8CE94]">
+              {settings.success_screen_message ||
+                'May 2027 bring happiness, success and unforgettable memories!'}
+            </p>
+
+            <Link
+              to="/messages"
+              className="stage-stagger gold-btn mt-8 inline-flex items-center gap-2.5 rounded-full px-8 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
+            >
+              <span>View Message Wall</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </section>
         )}
       </main>
 
-      <footer className="relative z-20 py-8 text-center text-xs tracking-widest uppercase text-[#111820]/50">
+      <footer className="relative z-20 py-5 px-6 text-center text-[11px] tracking-[0.22em] uppercase text-[#E8CE94]/65">
         {settings.footer_text}
       </footer>
     </div>

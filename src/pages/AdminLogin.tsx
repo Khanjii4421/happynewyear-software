@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
+import { CelebrationCanvas } from '../components/CelebrationCanvas';
 
 export function AdminLogin() {
   const navigate = useNavigate();
@@ -59,21 +61,24 @@ export function AdminLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F5F0] flex items-center justify-center px-5">
-      <div className="luxury-glass w-full max-w-md rounded-3xl p-8 sm:p-10">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#111820] text-[#C6A66B]">
+    <div className="celebration-bg relative min-h-screen flex items-center justify-center px-5 overflow-hidden">
+      <LuxuryBackdrop />
+      <CelebrationCanvas enabled fireworks={false} />
+
+      <div className="midnight-glass relative z-20 w-full max-w-md rounded-[2rem] p-8 sm:p-10">
+        <div className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F3DEAA] via-[#C6A66B] to-[#9B7A3E] text-[#111820] shadow-[0_8px_24px_rgba(198,166,107,0.4)]">
           <Lock className="h-5 w-5" />
         </div>
-        <h1 className="mt-5 text-center font-heading text-3xl font-semibold text-[#111820]">
-          Admin Portal
+        <h1 className="mt-5 text-center font-heading text-3xl sm:text-4xl font-semibold gold-text">
+          Admin Console
         </h1>
-        <p className="mt-2 text-center text-xs uppercase tracking-widest text-[#111820]/55">
-          New Year Gift Management 2027
+        <p className="mt-1.5 text-center text-[11px] uppercase tracking-[0.26em] text-[#E8CE94]/70">
+          New Year Celebration 2027
         </p>
 
         <form onSubmit={handleLogin} className="mt-8 space-y-5">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/70 mb-2">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#E8CE94]/85 mb-2">
               Email Address
             </label>
             <input
@@ -82,12 +87,12 @@ export function AdminLogin() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3 text-sm focus:border-[#C6A66B] focus:outline-none"
+              className="w-full rounded-2xl border border-[#C6A66B]/30 bg-[#F7F5F0] px-4 py-3 text-sm text-[#111820] placeholder:text-[#111820]/40 focus:border-[#E8CE94] focus:outline-none focus:ring-2 focus:ring-[#C6A66B]/30"
               placeholder="admin@company.com"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[#111820]/70 mb-2">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#E8CE94]/85 mb-2">
               Password
             </label>
             <input
@@ -96,7 +101,7 @@ export function AdminLogin() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-2xl border border-[#111820]/15 bg-white/80 px-4 py-3 text-sm focus:border-[#C6A66B] focus:outline-none"
+              className="w-full rounded-2xl border border-[#C6A66B]/30 bg-[#F7F5F0] px-4 py-3 text-sm text-[#111820] placeholder:text-[#111820]/40 focus:border-[#E8CE94] focus:outline-none focus:ring-2 focus:ring-[#C6A66B]/30"
               placeholder="••••••••"
             />
           </div>
@@ -104,7 +109,7 @@ export function AdminLogin() {
           {error && (
             <div
               role="alert"
-              className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700"
+              className="rounded-xl bg-red-950/60 border border-red-400/40 px-4 py-3 text-xs text-red-200"
             >
               {error}
             </div>
@@ -113,7 +118,7 @@ export function AdminLogin() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-2xl bg-[#111820] py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-[#F7F5F0] transition hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
+            className="gold-btn w-full rounded-full py-3.5 text-xs font-semibold uppercase tracking-[0.2em] disabled:opacity-60 cursor-pointer"
           >
             {loading ? 'Signing in...' : 'Sign In'}
           </button>

@@ -9,10 +9,11 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/surprise/:token" element={<EmployeePortal />} />
-        <Route path="/wall" element={<MessageWallPage />} />
+        <Route path="/messages" element={<MessageWallPage />} />
+        <Route path="/wall" element={<Navigate to="/messages" replace />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="*" element={<Navigate to="/wall" replace />} />
+        <Route path="*" element={<Navigate to="/messages" replace />} />
       </Routes>
     </BrowserRouter>
   );

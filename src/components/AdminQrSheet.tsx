@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
-import { Download, Printer, RefreshCw, Files, Copy, Check, Info } from 'lucide-react';
+import { Download, Printer, RefreshCw, Files, Copy, Check, Info, QrCode } from 'lucide-react';
+import { stripHonorific } from '../lib/names';
 import type { CompanySettings, EmployeeWithDetails } from '../types/database';
 
 interface AdminQrSheetProps {
@@ -11,34 +12,6 @@ interface AdminQrSheetProps {
 }
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://happynewyear-software.vercel.app';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '★';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
 
 function drawTruncatedText(
   ctx: CanvasRenderingContext2D,
@@ -64,245 +37,287 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-async function renderUniqueQrCard(
+/**
+ * Draws a delicate botanical sage leaf branch matching the editorial reference card.
+ */
+function drawLeafBranch(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  angleDeg: number,
+  scale: number,
+  color: string,
+  veinColor: string,
+  leafPairs: number
+) {
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+  ctx.scale(scale, scale);
+
+  // Curved main stem
+  const stemLen = 280;
+  ctx.strokeStyle = veinColor;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(stemLen * 0.45, -24, stemLen, -8);
+  ctx.stroke();
+
+  const drawLeaf = (lx: number, ly: number, rot: number, length: number, width: number) => {
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(rot);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(length * 0.42, -width, length, 0);
+    ctx.quadraticCurveTo(length * 0.42, width, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle central vein
+    ctx.strokeStyle = veinColor;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(length * 0.82, 0);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  for (let i = 1; i <= leafPairs; i++) {
+    const t = i / (leafPairs + 0.7);
+    const sx = t * stemLen;
+    const sy = -24 * 2 * t * (1 - t) - 8 * t * t;
+    const size = 92 - i * 8;
+    const w = 22 - i * 1.4;
+    drawLeaf(sx, sy, -0.78 + i * 0.04, size, w);
+    drawLeaf(sx, sy, 0.78 - i * 0.04, size * 0.94, w * 0.95);
+  }
+  // Tip leaf
+  drawLeaf(stemLen - 2, -8, -0.08, 72, 16);
+
+  ctx.restore();
+}
+
+/**
+ * Renders the exact botanical cream + terracotta + sage editorial QR standee card
+ * matching the user's reference image, with:
+ *   - Company logo at top
+ *   - "HELLO 2027" + "A little surprise awaits you"
+ *   - Pure unobstructed QR code inside a white + champagne-gold double frame
+ *   - "Scan to reveal your New Year message & claim your hamper!"
+ *   - Clean employee name (no "Mr" honorific) + optional designation
+ *   - Footer label (default: "ADMIN DEPARTMENT")
+ */
+async function renderEditorialQrCard(
   emp: EmployeeWithDetails,
-  targetUrl: string,
+  qrCanvas: HTMLCanvasElement,
   companyName: string,
-  yearTitle: string,
+  footerLabel: string,
+  showDesignation: boolean,
   logoImg: HTMLImageElement | null
-): Promise<string> {
-  const W = 720;
-  const H = 960;
+): Promise<{ cardUrl: string; qrOnlyUrl: string }> {
+  const W = 1080;
+  const H = 1440;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
+  if (!ctx) return { cardUrl: '', qrOnlyUrl: '' };
 
-  // Wait briefly for Poppins if available
   try {
     await document.fonts.ready;
   } catch {
     // ignore
   }
 
-  // Outer ivory card background
-  drawRoundedRect(ctx, 12, 12, W - 24, H - 24, 38);
-  ctx.fillStyle = '#F7F5F0';
-  ctx.fill();
+  // Soft warm cream paper background
+  ctx.fillStyle = '#F8F6F2';
+  ctx.fillRect(0, 0, W, H);
 
-  // Clip inner card art
-  ctx.save();
-  drawRoundedRect(ctx, 12, 12, W - 24, H - 24, 38);
-  ctx.clip();
-
-  // Deep midnight top arch header
-  const headerGrad = ctx.createLinearGradient(0, 0, W, 240);
-  headerGrad.addColorStop(0, '#0B1016');
-  headerGrad.addColorStop(0.5, '#111820');
-  headerGrad.addColorStop(1, '#1A2430');
-  ctx.fillStyle = headerGrad;
+  // 1. Top-left soft blush-beige organic blob
+  ctx.fillStyle = '#EFE4D8';
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(W, 0);
-  ctx.lineTo(W, 200);
-  ctx.quadraticCurveTo(W / 2, 245, 0, 200);
+  ctx.lineTo(540, 0);
+  ctx.bezierCurveTo(500, 120, 415, 210, 290, 250);
+  ctx.bezierCurveTo(175, 286, 110, 355, 0, 395);
   ctx.closePath();
   ctx.fill();
 
-  // Subtle gold hairline under arch
-  ctx.strokeStyle = '#C6A66B';
-  ctx.lineWidth = 3;
+  // 2. Top-right terracotta organic blob + delicate curved accent line
+  ctx.fillStyle = '#C47A5E';
   ctx.beginPath();
-  ctx.moveTo(0, 200);
-  ctx.quadraticCurveTo(W / 2, 245, W, 200);
-  ctx.stroke();
-
-  // Tiny gold sparkle dots in dark header
-  const stars = [
-    [72, 58, 2.5],
-    [120, 120, 1.8],
-    [640, 65, 2.6],
-    [595, 130, 1.7],
-    [360, 32, 2],
-  ];
-  ctx.fillStyle = 'rgba(232, 206, 148, 0.55)';
-  for (const [sx, sy, sr] of stars) {
-    ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Logo or Company Name in header
-  let headerY = 76;
-  if (logoImg) {
-    const maxH = 54;
-    const ratio = logoImg.width && logoImg.height ? logoImg.width / logoImg.height : 1;
-    const drawH = maxH;
-    const drawW = Math.min(200, drawH * ratio);
-    ctx.drawImage(logoImg, (W - drawW) / 2, 36, drawW, drawH);
-    headerY = 122;
-  }
-
-  ctx.textAlign = 'center';
-  if (companyName) {
-    ctx.fillStyle = '#E8CE94';
-    ctx.font = "600 20px 'Poppins', sans-serif";
-    drawTruncatedText(ctx, companyName.toUpperCase(), W / 2, headerY, W - 120);
-    headerY += 40;
-  } else if (!logoImg) {
-    ctx.fillStyle = '#E8CE94';
-    ctx.font = "600 22px 'Poppins', sans-serif";
-    ctx.fillText('★  EXCLUSIVE INVITATION  ★', W / 2, headerY + 12);
-    headerY += 54;
-  }
-
-  ctx.fillStyle = '#F7F5F0';
-  ctx.font = "600 32px 'Poppins', sans-serif";
-  ctx.fillText('Scan for Your Surprise', W / 2, Math.min(headerY + 8, 174));
-
-  // Decorative gold corner brackets around QR frame
-  const qrFrameSize = 412;
-  const qrFrameX = (W - qrFrameSize) / 2;
-  const qrFrameY = 264;
-
-  // Soft shadow behind QR card
-  ctx.save();
-  ctx.shadowColor = 'rgba(17, 24, 32, 0.14)';
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 10;
-  drawRoundedRect(ctx, qrFrameX, qrFrameY, qrFrameSize, qrFrameSize, 28);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.restore();
-
-  drawRoundedRect(ctx, qrFrameX, qrFrameY, qrFrameSize, qrFrameSize, 28);
-  ctx.strokeStyle = 'rgba(198, 166, 107, 0.7)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Outer gold corner flourishes
-  const bLen = 28;
-  const pad = 12;
-  ctx.strokeStyle = '#C6A66B';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  const corners: [number, number, number, number][] = [
-    [qrFrameX - pad, qrFrameY - pad, 1, 1],
-    [qrFrameX + qrFrameSize + pad, qrFrameY - pad, -1, 1],
-    [qrFrameX - pad, qrFrameY + qrFrameSize + pad, 1, -1],
-    [qrFrameX + qrFrameSize + pad, qrFrameY + qrFrameSize + pad, -1, -1],
-  ];
-  for (const [cx, cy, dx, dy] of corners) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + dy * bLen);
-    ctx.lineTo(cx, cy);
-    ctx.lineTo(cx + dx * bLen, cy);
-    ctx.stroke();
-  }
-
-  // Generate crisp High-ECC QR code so center monogram stays 100% scannable
-  const qrCanvas = document.createElement('canvas');
-  await QRCode.toCanvas(qrCanvas, targetUrl, {
-    width: 372,
-    margin: 2,
-    errorCorrectionLevel: 'H',
-    color: {
-      dark: '#111820',
-      light: '#FFFFFF',
-    },
-  });
-  const qrDrawX = (W - 372) / 2;
-  const qrDrawY = qrFrameY + (qrFrameSize - 372) / 2;
-  ctx.drawImage(qrCanvas, qrDrawX, qrDrawY, 372, 372);
-
-  // Unique center monogram badge (covers < 18% area, safe under ECC H = 30%)
-  const badgeR = 38;
-  const centerX = W / 2;
-  const centerY = qrDrawY + 372 / 2;
-
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, badgeR + 6, 0, Math.PI * 2);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.moveTo(W - 320, 0);
+  ctx.lineTo(W, 0);
+  ctx.lineTo(W, 470);
+  ctx.bezierCurveTo(W - 95, 415, W - 205, 340, W - 245, 200);
+  ctx.bezierCurveTo(W - 265, 115, W - 285, 55, W - 320, 0);
+  ctx.closePath();
   ctx.fill();
 
-  const badgeGrad = ctx.createLinearGradient(
-    centerX - badgeR,
-    centerY - badgeR,
-    centerX + badgeR,
-    centerY + badgeR
-  );
-  badgeGrad.addColorStop(0, '#111820');
-  badgeGrad.addColorStop(1, '#1E2A38');
+  ctx.strokeStyle = 'rgba(196, 122, 94, 0.55)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(centerX, centerY, badgeR, 0, Math.PI * 2);
-  ctx.fillStyle = badgeGrad;
-  ctx.fill();
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = '#C6A66B';
+  ctx.moveTo(W - 365, -10);
+  ctx.bezierCurveTo(W - 310, 145, W - 285, 295, W - 125, 340);
+  ctx.bezierCurveTo(W - 45, 362, W - 15, 390, W + 10, 425);
   ctx.stroke();
 
-  ctx.fillStyle = '#F3DEAA';
-  ctx.font = "700 26px 'Poppins', sans-serif";
-  ctx.textBaseline = 'middle';
-  ctx.fillText(getInitials(emp.full_name), centerX, centerY + 1);
-  ctx.textBaseline = 'alphabetic';
-
-  // Employee Name Pill Divider
-  ctx.strokeStyle = 'rgba(198, 166, 107, 0.55)';
-  ctx.lineWidth = 1.5;
+  // 3. Bottom-left soft beige backing blob + terracotta foreground blob + curved line
+  ctx.fillStyle = '#EFE4D8';
   ctx.beginPath();
-  ctx.moveTo(150, 718);
-  ctx.lineTo(318, 718);
-  ctx.moveTo(402, 718);
-  ctx.lineTo(570, 718);
-  ctx.stroke();
-  ctx.fillStyle = '#C6A66B';
-  ctx.font = "600 20px 'Poppins', sans-serif";
-  ctx.fillText('★', W / 2, 725);
-
-  // Employee Name (Poppins Bold)
-  ctx.fillStyle = '#111820';
-  ctx.font = "700 40px 'Poppins', sans-serif";
-  drawTruncatedText(ctx, emp.full_name, W / 2, 778, W - 96);
-
-  // Designation (Calibri)
-  ctx.fillStyle = '#6E6455';
-  ctx.font = "400 25px 'Calibri', 'Segoe UI', Arial, sans-serif";
-  drawTruncatedText(ctx, emp.designation.toUpperCase(), W / 2, 818, W - 120);
-
-  // Bottom Flowing Gold Wave
-  const waveGrad = ctx.createLinearGradient(0, 860, W, 960);
-  waveGrad.addColorStop(0, '#9E7E43');
-  waveGrad.addColorStop(0.5, '#E8CE94');
-  waveGrad.addColorStop(1, '#B38F4D');
-  ctx.fillStyle = waveGrad;
-  ctx.beginPath();
-  ctx.moveTo(0, 892);
-  ctx.bezierCurveTo(210, 838, 490, 932, W, 874);
-  ctx.lineTo(W, H);
+  ctx.moveTo(0, H - 460);
+  ctx.bezierCurveTo(120, H - 430, 210, H - 350, 265, H - 230);
+  ctx.bezierCurveTo(315, H - 125, 355, H - 55, 390, H);
   ctx.lineTo(0, H);
   ctx.closePath();
   ctx.fill();
 
-  // Year Title inside Gold Wave
-  ctx.fillStyle = '#111820';
-  ctx.font = "600 20px 'Poppins', sans-serif";
-  drawTruncatedText(ctx, yearTitle.toUpperCase(), W / 2, 926, W - 100);
+  ctx.fillStyle = '#C47A5E';
+  ctx.beginPath();
+  ctx.moveTo(0, H - 455);
+  ctx.bezierCurveTo(95, H - 385, 155, H - 300, 195, H - 195);
+  ctx.bezierCurveTo(235, H - 90, 270, H - 35, 305, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
 
-  ctx.restore();
-
-  // Outer Champagne-Gold Border
-  drawRoundedRect(ctx, 12, 12, W - 24, H - 24, 38);
-  ctx.strokeStyle = '#C6A66B';
+  ctx.strokeStyle = 'rgba(196, 122, 94, 0.5)';
   ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-10, H - 335);
+  ctx.bezierCurveTo(110, H - 270, 225, H - 235, 315, H - 140);
+  ctx.bezierCurveTo(360, H - 95, 395, H - 35, 425, H + 10);
   ctx.stroke();
 
-  return canvas.toDataURL('image/png');
+  // 4. Bottom-right soft blush-beige organic blob
+  ctx.fillStyle = '#EFE4D8';
+  ctx.beginPath();
+  ctx.moveTo(W - 495, H);
+  ctx.bezierCurveTo(W - 445, H - 105, W - 365, H - 185, W - 220, H - 220);
+  ctx.bezierCurveTo(W - 120, H - 245, W - 50, H - 295, W, H - 365);
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // 5. Sage botanical leaf branches (top-left & bottom-right)
+  drawLeafBranch(ctx, -18, 350, -52, 1.18, '#859A80', '#6E8469', 6);
+  drawLeafBranch(ctx, W - 20, H - 350, -108, 1.12, '#859A80', '#6E8469', 5);
+  drawLeafBranch(ctx, W - 75, H + 12, -138, 0.92, '#96AA91', '#7A8F75', 4);
+
+  // 6. Company Logo / Name at top center
+  ctx.textAlign = 'center';
+  let titleY = 345;
+  if (logoImg) {
+    const maxH = 88;
+    const ratio = logoImg.width && logoImg.height ? logoImg.width / logoImg.height : 1;
+    const drawH = maxH;
+    const drawW = Math.min(340, drawH * ratio);
+    ctx.drawImage(logoImg, (W - drawW) / 2, 118, drawW, drawH);
+    titleY = 330;
+  } else if (companyName) {
+    ctx.fillStyle = '#7E7467';
+    ctx.font = "600 28px 'Poppins', sans-serif";
+    drawTruncatedText(ctx, companyName.toUpperCase(), W / 2, 195, W - 240);
+    titleY = 330;
+  }
+
+  // 7. Heading: HELLO 2027 (Poppins)
+  ctx.fillStyle = '#1D2024';
+  ctx.font = "700 108px 'Poppins', sans-serif";
+  ctx.fillText('HELLO 2027', W / 2, titleY);
+
+  // Subtitle: A little surprise awaits you (Calibri)
+  ctx.fillStyle = '#2A2E33';
+  ctx.font = "400 42px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('A little surprise awaits you', W / 2, titleY + 70);
+
+  // 8. PURE, CLEAN QR CODE inside crisp white + thin champagne-gold double frame
+  const outerSize = 468;
+  const outerX = (W - outerSize) / 2;
+  const outerY = 486;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(29, 32, 36, 0.08)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(outerX, outerY, outerSize, outerSize);
+  ctx.restore();
+
+  // Thin inner champagne-gold border matching reference image
+  const inset = 18;
+  ctx.strokeStyle = '#C5A472';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(
+    outerX + inset,
+    outerY + inset,
+    outerSize - inset * 2,
+    outerSize - inset * 2
+  );
+
+  // Pure unobstructed QR code (NO monogram, NO badge inside QR)
+  const qrSize = 408;
+  ctx.drawImage(
+    qrCanvas,
+    (W - qrSize) / 2,
+    outerY + (outerSize - qrSize) / 2,
+    qrSize,
+    qrSize
+  );
+
+  // 9. Scan Call-to-Action Text (Calibri)
+  ctx.fillStyle = '#24282C';
+  ctx.font = "400 40px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('Scan to reveal your New Year', W / 2, 1052);
+  ctx.fillText('message & claim your hamper!', W / 2, 1106);
+
+  // 10. Clean Employee Name (NO "Mr" honorific) + optional Designation
+  const cleanName = stripHonorific(emp.full_name);
+  ctx.fillStyle = '#1D2024';
+  ctx.font = "700 48px 'Poppins', sans-serif";
+  drawTruncatedText(ctx, cleanName, W / 2, 1212, W - 260);
+
+  if (showDesignation && emp.designation) {
+    ctx.fillStyle = '#6E6455';
+    ctx.font = "400 28px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    drawTruncatedText(ctx, emp.designation.toUpperCase(), W / 2, 1256, W - 280);
+  }
+
+  // 11. Subtle bottom department label matching reference image
+  if (footerLabel.trim()) {
+    ctx.fillStyle = '#2E3236';
+    ctx.font = "400 26px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    drawTruncatedText(ctx, footerLabel.trim().toUpperCase(), W / 2, 1344, W - 260);
+  }
+
+  // Create pure framed QR-only PNG too (with white + gold border, zero extra text)
+  const pureCanvas = document.createElement('canvas');
+  pureCanvas.width = 640;
+  pureCanvas.height = 640;
+  const pCtx = pureCanvas.getContext('2d');
+  if (pCtx) {
+    pCtx.fillStyle = '#FFFFFF';
+    pCtx.fillRect(0, 0, 640, 640);
+    pCtx.strokeStyle = '#C5A472';
+    pCtx.lineWidth = 6;
+    pCtx.strokeRect(24, 24, 592, 592);
+    pCtx.drawImage(qrCanvas, 48, 48, 544, 544);
+  }
+
+  return {
+    cardUrl: canvas.toDataURL('image/png'),
+    qrOnlyUrl: pureCanvas.toDataURL('image/png'),
+  };
 }
 
 /**
- * Unique Luxury QR Standee generator & print sheet.
+ * Editorial Botanical QR Standee generator & print sheet.
  * Strictly NEVER includes any gift assignment information.
  */
 export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheetProps) {
@@ -313,52 +328,95 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
   const [baseUrl, setBaseUrl] = useState(
     isLocalhost ? DEFAULT_PUBLIC_ORIGIN : window.location.origin
   );
+  const [footerLabel, setFooterLabel] = useState('ADMIN DEPARTMENT');
+  const [showDesignation, setShowDesignation] = useState(true);
   const [cardDataUrls, setCardDataUrls] = useState<Record<string, string>>({});
+  const [qrOnlyUrls, setQrOnlyUrls] = useState<Record<string, string>>({});
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const cleanBaseUrl = baseUrl.trim().replace(/\/+$/, '') || DEFAULT_PUBLIC_ORIGIN;
   const companyName = settings?.company_name || '';
-  const yearTitle = settings?.new_year_title || 'HAPPY NEW YEAR 2027';
 
   useEffect(() => {
     let active = true;
     const generateAll = async () => {
       const logoImg = settings?.logo_url ? await loadImage(settings.logo_url) : null;
-      const map: Record<string, string> = {};
+      const cards: Record<string, string> = {};
+      const qrs: Record<string, string> = {};
       for (const emp of employees) {
         if (emp.qr_token?.token) {
           try {
             const url = `${cleanBaseUrl}/surprise/${emp.qr_token.token}`;
-            map[emp.id] = await renderUniqueQrCard(emp, url, companyName, yearTitle, logoImg);
+            const qrCanvas = document.createElement('canvas');
+            await QRCode.toCanvas(qrCanvas, url, {
+              width: 544,
+              margin: 1,
+              errorCorrectionLevel: 'M',
+              color: {
+                dark: '#000000',
+                light: '#FFFFFF',
+              },
+            });
+            const out = await renderEditorialQrCard(
+              emp,
+              qrCanvas,
+              companyName,
+              footerLabel,
+              showDesignation,
+              logoImg
+            );
+            cards[emp.id] = out.cardUrl;
+            qrs[emp.id] = out.qrOnlyUrl;
           } catch (err) {
             console.error(`Failed to generate QR card for ${emp.full_name}:`, err);
           }
         }
       }
-      if (active) setCardDataUrls(map);
+      if (active) {
+        setCardDataUrls(cards);
+        setQrOnlyUrls(qrs);
+      }
     };
     generateAll();
     return () => {
       active = false;
     };
-  }, [employees, cleanBaseUrl, companyName, yearTitle, settings?.logo_url]);
+  }, [employees, cleanBaseUrl, companyName, footerLabel, showDesignation, settings?.logo_url]);
 
-  const downloadSingle = (emp: EmployeeWithDetails) => {
+  const safeFileBase = (emp: EmployeeWithDetails) =>
+    stripHonorific(emp.full_name).replace(/[^a-zA-Z0-9]+/g, '_') || 'Employee';
+
+  const downloadCard = (emp: EmployeeWithDetails) => {
     const dataUrl = cardDataUrls[emp.id];
     if (!dataUrl) return;
-    const safeName = emp.full_name.trim().replace(/[^a-zA-Z0-9]+/g, '_');
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `QR-${safeName}.png`;
+    a.download = `Card-${safeFileBase(emp)}.png`;
     a.click();
   };
 
-  const downloadAllPngs = () => {
+  const downloadQrOnly = (emp: EmployeeWithDetails) => {
+    const dataUrl = qrOnlyUrls[emp.id];
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `QR-Only-${safeFileBase(emp)}.png`;
+    a.click();
+  };
+
+  const downloadAllCards = () => {
     employees.forEach((emp, i) => {
       if (!cardDataUrls[emp.id]) return;
-      setTimeout(() => downloadSingle(emp), i * 190);
+      setTimeout(() => downloadCard(emp), i * 190);
+    });
+  };
+
+  const downloadAllQrOnly = () => {
+    employees.forEach((emp, i) => {
+      if (!qrOnlyUrls[emp.id]) return;
+      setTimeout(() => downloadQrOnly(emp), i * 190);
     });
   };
 
@@ -381,12 +439,12 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
       const cols = 2;
       const rows = 2;
       const perPage = cols * rows;
-      const cardW = 90;
-      const cardH = 120;
-      const marginX = 11;
+      const cardW = 92;
+      const cardH = 122.6;
+      const marginX = 9;
       const marginY = 18;
       const gapX = 8;
-      const gapY = 16;
+      const gapY = 14;
 
       employees.forEach((emp, idx) => {
         if (idx > 0 && idx % perPage === 0) {
@@ -404,7 +462,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
         }
       });
 
-      doc.save('New-Year-2027-Unique-QR-Standees.pdf');
+      doc.save('HELLO-2027-Employee-QR-Cards.pdf');
     } finally {
       setExportingPdf(false);
     }
@@ -422,7 +480,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
   if (employees.length === 0) {
     return (
       <div className="rounded-3xl border border-[#C6A66B]/25 bg-white p-10 text-center text-sm text-[#111820]/60">
-        Add employees (single or bulk import) to auto-generate their unique QR standee cards.
+        Add employees (single or bulk import) to auto-generate their botanical HELLO 2027 QR cards.
       </div>
     );
   }
@@ -433,25 +491,33 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-heading text-base font-semibold text-[#111820]">
-              {employees.length} Unique Branded QR Card{employees.length === 1 ? '' : 's'} Ready
+              {employees.length} Printable Botanical Card{employees.length === 1 ? '' : 's'} Ready
             </p>
             <p className="text-xs text-[#111820]/60">
-              Each QR encodes a direct HTTPS link with the employee&apos;s initials monogram inside the QR and their full name &amp; designation on the card.
+              Clean pure QR image inside a champagne-gold frame, company logo, employee name (without Mr/Mrs/Ms), and customizable department footer.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={downloadAllPngs}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#111820]/15 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+              onClick={downloadAllQrOnly}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+            >
+              <QrCode className="h-4 w-4 text-[#9E7E43]" />
+              <span>All QR Only</span>
+            </button>
+            <button
+              type="button"
+              onClick={downloadAllCards}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
             >
               <Files className="h-4 w-4 text-[#C6A66B]" />
-              <span>All PNGs</span>
+              <span>All Cards PNG</span>
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#111820]/15 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
             >
               <Printer className="h-4 w-4" />
               <span>Print</span>
@@ -460,7 +526,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
               type="button"
               onClick={downloadAllPdf}
               disabled={exportingPdf}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#111820] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#111820] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] hover:bg-[#1E2936] disabled:opacity-60 cursor-pointer"
             >
               <Download className="h-4 w-4 text-[#C6A66B]" />
               <span>{exportingPdf ? 'Building PDF...' : 'Print-Ready PDF'}</span>
@@ -468,26 +534,52 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-3 border-t border-[#111820]/10">
-          <label
-            htmlFor="qrBaseUrl"
-            className="text-xs font-semibold uppercase tracking-wider text-[#111820]/65 shrink-0"
-          >
-            QR Website URL:
-          </label>
-          <input
-            id="qrBaseUrl"
-            type="url"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none"
-          />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-[#111820]/10 items-center">
+          <div className="md:col-span-2 flex items-center gap-2">
+            <label
+              htmlFor="qrBaseUrl"
+              className="text-xs font-semibold uppercase tracking-wider text-[#111820]/65 shrink-0"
+            >
+              QR URL:
+            </label>
+            <input
+              id="qrBaseUrl"
+              type="url"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="cardFooter"
+              className="text-xs font-semibold uppercase tracking-wider text-[#111820]/65 shrink-0"
+            >
+              Footer:
+            </label>
+            <input
+              id="cardFooter"
+              type="text"
+              value={footerLabel}
+              onChange={(e) => setFooterLabel(e.target.value)}
+              placeholder="ADMIN DEPARTMENT"
+              className="flex-1 rounded-xl border border-[#111820]/15 bg-[#F7F5F0] px-3 py-1.5 text-xs text-[#111820] focus:border-[#C6A66B] focus:outline-none"
+            />
+          </div>
         </div>
 
-        <div className="flex items-start gap-2 rounded-xl bg-[#F7F5F0] border border-[#C6A66B]/25 px-3.5 py-2.5 text-xs text-[#111820]/75">
-          <Info className="h-4 w-4 text-[#9E7E43] shrink-0 mt-0.5" />
-          <span>
-            <strong>Direct Camera Open Note:</strong> Every QR encodes a bare, clean <code>https://</code> website URL with zero redirects. Modern iPhone (iOS) and Android built-in Camera apps always show a 1-tap open link banner for device security — no QR format can force a native camera to auto-launch the browser with zero tap. (Third-party QR scanner apps with &ldquo;Auto-Open URL&rdquo; enabled open it immediately.)
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#111820]/70">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showDesignation}
+              onChange={(e) => setShowDesignation(e.target.checked)}
+            />
+            <span>Show designation under employee name on card</span>
+          </label>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#6E6455]">
+            <Info className="h-3.5 w-3.5 text-[#9E7E43]" />
+            Honorifics (Mr/Mrs/Ms/Dr) are automatically removed from displayed names.
           </span>
         </div>
       </div>
@@ -498,28 +590,37 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
             {cardDataUrls[emp.id] ? (
               <img
                 src={cardDataUrls[emp.id]}
-                alt={`Unique QR Card for ${emp.full_name}`}
-                className="w-full max-w-[320px] rounded-2xl shadow-lg border border-[#C6A66B]/30"
+                alt={`HELLO 2027 QR Card for ${stripHonorific(emp.full_name)}`}
+                className="w-full max-w-[330px] rounded-2xl shadow-lg border border-[#EFE4D8]"
               />
             ) : (
-              <div className="w-full max-w-[320px] aspect-[3/4] rounded-2xl bg-white border border-[#C6A66B]/30 flex items-center justify-center text-xs text-[#111820]/45">
-                Designing unique QR card...
+              <div className="w-full max-w-[330px] aspect-[3/4] rounded-2xl bg-[#F8F6F2] border border-[#EFE4D8] flex items-center justify-center text-xs text-[#111820]/45">
+                Designing HELLO 2027 card...
               </div>
             )}
 
-            <div className="no-print flex w-full max-w-[320px] gap-2">
+            <div className="no-print flex w-full max-w-[330px] gap-1.5">
               <button
                 type="button"
-                onClick={() => downloadSingle(emp)}
+                onClick={() => downloadCard(emp)}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#111820] py-2 text-xs font-medium text-[#F7F5F0] hover:bg-[#1E2936] cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5 text-[#C6A66B]" />
-                <span>PNG Card</span>
+                <span>Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadQrOnly(emp)}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#111820]/15 bg-white px-2.5 py-2 text-xs font-medium text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+                title="Download pure QR image only"
+              >
+                <QrCode className="h-3.5 w-3.5 text-[#9E7E43]" />
+                <span>QR</span>
               </button>
               <button
                 type="button"
                 onClick={() => copyLink(emp)}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#111820]/15 bg-white px-3 py-2 text-xs font-medium text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+                className="inline-flex items-center justify-center rounded-xl border border-[#111820]/15 bg-white px-2.5 py-2 text-xs font-medium text-[#111820] hover:border-[#C6A66B] cursor-pointer"
                 title="Copy direct QR link"
               >
                 {copiedId === emp.id ? (
@@ -532,7 +633,7 @@ export function AdminQrSheet({ employees, settings, onRegenerate }: AdminQrSheet
                 type="button"
                 disabled={regeneratingId === emp.id}
                 onClick={() => handleRegen(emp.id)}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#111820]/15 bg-white px-3 py-2 text-xs font-medium text-[#111820] hover:border-[#C6A66B] disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center justify-center rounded-xl border border-[#111820]/15 bg-white px-2.5 py-2 text-xs font-medium text-[#111820] hover:border-[#C6A66B] disabled:opacity-50 cursor-pointer"
                 title="Regenerate QR Token"
               >
                 <RefreshCw

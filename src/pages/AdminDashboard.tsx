@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { extractApiError, parseJsonSafe } from '../lib/http';
+import { getCleanInitials, stripHonorific } from '../lib/names';
 import type {
   ActivityItem,
   AdminStats,
@@ -871,12 +872,12 @@ export function AdminDashboard() {
                       <ul className="divide-y divide-[#111820]/10">
                         {activity.slice(0, 7).map((item, i) => (
                           <li key={i} className="py-3 flex items-start gap-3 text-sm">
-                            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111820] text-[#E8CE94] font-heading text-sm font-semibold">
-                              {(item.employee_name[0] || '•').toUpperCase()}
+                            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111820] text-[#E8CE94] font-heading text-xs font-semibold">
+                              {getCleanInitials(item.employee_name)}
                             </span>
                             <div className="min-w-0 flex-1">
                               <p className="text-xs leading-snug text-[#111820]">
-                                <span className="font-semibold">{item.employee_name}</span>{' '}
+                                <span className="font-semibold">{stripHonorific(item.employee_name)}</span>{' '}
                                 <span className="text-[#111820]/65">{item.label.toLowerCase()}</span>
                               </p>
                               <p className="text-[11px] text-[#111820]/45 mt-0.5">

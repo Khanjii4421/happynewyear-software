@@ -114,6 +114,16 @@ export function sanitizeText(input: string): string {
     .trim();
 }
 
+const HONORIFIC_PREFIX_RE = /^(mr\.?|mrs\.?|ms\.?|miss|dr\.?|engr\.?|prof\.?|mx\.?|sir|madam)\s+/i;
+
+export function stripHonorific(rawName: string): string {
+  let clean = sanitizeText(rawName || '');
+  while (HONORIFIC_PREFIX_RE.test(clean)) {
+    clean = clean.replace(HONORIFIC_PREFIX_RE, '').trim();
+  }
+  return clean || sanitizeText(rawName || '');
+}
+
 export function sanitizeUrl(input: string): string {
   const trimmed = (input || '').trim();
   if (!trimmed) return '';

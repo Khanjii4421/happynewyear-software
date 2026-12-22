@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { extractApiError, parseJsonSafe } from '../lib/http';
+import { stripHonorific } from '../lib/names';
 import type { EmployeePortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
@@ -211,7 +212,7 @@ export function EmployeePortal() {
 
   const { employee, settings } = data;
   const animationsEnabled = settings.enable_animations;
-  const firstName = employee.full_name.trim().split(/\s+/)[0] || employee.full_name;
+  const cleanFullName = stripHonorific(employee.full_name);
   const personalGreeting = employee.personalized_greeting || settings.default_greeting;
 
   // Split New Year title cleanly if it matches "HAPPY NEW YEAR 2027"
@@ -300,7 +301,7 @@ export function EmployeePortal() {
             {/* Personalized Welcome Glass Card */}
             <div className="stage-stagger midnight-glass mt-7 w-full rounded-3xl px-6 py-5 sm:px-8">
               <p className="font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
-                Hello {firstName}!
+                Dear {cleanFullName}!
               </p>
               <p className="mt-1.5 text-sm text-[#E8CE94]/90 leading-relaxed">
                 {personalGreeting}
@@ -390,7 +391,7 @@ export function EmployeePortal() {
                       type="text"
                       readOnly
                       aria-readonly="true"
-                      value={employee.full_name}
+                      value={cleanFullName}
                       className="mt-0.5 w-full bg-transparent text-base font-medium text-[#111820] focus:outline-none cursor-default"
                     />
                   </div>

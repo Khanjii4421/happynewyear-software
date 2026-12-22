@@ -9,6 +9,7 @@ import {
   resolveGiftImageUrl,
   sanitizeText,
   sanitizeUrl,
+  stripHonorific,
 } from '../_lib/supabaseAdmin.js';
 
 interface EmployeeBody {
@@ -24,7 +25,7 @@ interface EmployeeBody {
 }
 
 async function createSingleEmployee(client: SupabaseClient, input: EmployeeBody) {
-  const cleanName = sanitizeText(input.full_name || '');
+  const cleanName = stripHonorific(input.full_name || '');
   const cleanDesig = sanitizeText(input.designation || '');
   const cleanGiftName = sanitizeText(input.gift_name || '');
 
@@ -253,7 +254,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Employee ID is required' });
       }
 
-      const cleanName = sanitizeText(full_name || '');
+      const cleanName = stripHonorific(full_name || '');
       const cleanDesig = sanitizeText(designation || '');
       if (!cleanName || !cleanDesig) {
         return res.status(400).json({ error: 'Full name and designation are required' });

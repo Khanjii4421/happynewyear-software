@@ -1,16 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { getCleanInitials, stripHonorific } from '../lib/names';
 import type { CompanySettings, PublicMessage } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '★';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 export function MessageWallPage() {
   const [messages, setMessages] = useState<PublicMessage[]>([]);
@@ -172,11 +166,11 @@ export function MessageWallPage() {
               >
                 <div className="flex items-center gap-3.5">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#111820] text-[#E8CE94] font-heading text-lg font-semibold border border-[#C6A66B]/40">
-                    {initials(msg.employee_name)}
+                    {getCleanInitials(msg.employee_name)}
                   </div>
                   <div className="min-w-0">
                     <p className="font-heading text-xl font-semibold leading-tight text-[#111820] truncate">
-                      {msg.employee_name}
+                      {stripHonorific(msg.employee_name)}
                     </p>
                     <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
                       {msg.designation}

@@ -4,6 +4,7 @@ import {
   buildPublicSettings,
   getClientOrRespond,
   getErrorMessage,
+  stripHonorific,
 } from '../_lib/supabaseAdmin.js';
 
 /**
@@ -102,7 +103,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({
       employee: {
-        full_name: empRes.data.full_name,
+        full_name: stripHonorific(empRes.data.full_name),
         designation: empRes.data.designation,
         personalized_greeting: empRes.data.personalized_greeting || '',
       },

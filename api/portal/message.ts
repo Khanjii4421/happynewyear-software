@@ -5,6 +5,7 @@ import {
   isMissingRelationError,
   parseBody,
   sanitizeText,
+  stripHonorific,
 } from '../_lib/supabaseAdmin.js';
 
 /**
@@ -88,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .from('public_messages')
       .insert({
         employee_id: empRes.data.id,
-        employee_name: empRes.data.full_name,
+        employee_name: stripHonorific(empRes.data.full_name),
         designation: empRes.data.designation,
         message: cleanMessage,
         status: 'approved',

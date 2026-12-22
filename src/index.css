@@ -9,12 +9,13 @@
   --color-accent-dark: #9E7E43;
   --color-surface: #E9E2D5;
   --color-sage: #A6B1A0;
-  --font-heading: 'Cormorant Garamond', Georgia, serif;
-  --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Calibri', 'Segoe UI', Arial, sans-serif;
 }
 
 html {
   scroll-behavior: smooth;
+  font-family: var(--font-body);
 }
 
 body {
@@ -25,7 +26,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, .font-heading {
+h1, h2, h3, h4, .font-heading {
+  font-family: var(--font-heading);
+}
+
+input, textarea, select, button, table, p, span, label, li, a {
+  font-family: var(--font-body);
+}
+
+.font-heading,
+.font-heading * {
   font-family: var(--font-heading);
 }
 
@@ -109,6 +119,8 @@ h1, h2, h3, .font-heading {
   }
   .print-only-sheet {
     display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 16px !important;
   }
   .print-standee {
     break-inside: avoid;

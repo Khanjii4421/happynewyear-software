@@ -91,7 +91,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         employee_name: empRes.data.full_name,
         designation: empRes.data.designation,
         message: cleanMessage,
-        status: 'pending',
+        status: 'approved',
         created_at: now,
       })
       .select('message, status, created_at')

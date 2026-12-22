@@ -69,6 +69,14 @@ export function EmployeePortal() {
           document.documentElement.style.setProperty('--color-accent', s.theme_accent);
           document.documentElement.style.setProperty('--color-surface', s.theme_surface);
           document.documentElement.style.setProperty('--color-sage', s.theme_sage);
+          document.documentElement.style.setProperty(
+            '--font-heading',
+            `'${s.font_heading || 'Poppins'}', -apple-system, BlinkMacSystemFont, sans-serif`
+          );
+          document.documentElement.style.setProperty(
+            '--font-body',
+            `'${s.font_body || 'Calibri'}', 'Segoe UI', Arial, sans-serif`
+          );
         }
       })
       .catch((err: Error) => {

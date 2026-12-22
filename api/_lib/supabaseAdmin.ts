@@ -31,8 +31,8 @@ export const DEFAULT_COMPANY_SETTINGS = {
   theme_accent: '#C6A66B',
   theme_surface: '#E9E2D5',
   theme_sage: '#A6B1A0',
-  font_heading: 'Cormorant Garamond',
-  font_body: 'Plus Jakarta Sans',
+  font_heading: 'Poppins',
+  font_body: 'Calibri',
 };
 
 export function buildPublicSettings(row: Record<string, unknown> | null | undefined) {

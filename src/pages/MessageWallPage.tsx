@@ -39,7 +39,18 @@ export function MessageWallPage() {
           setMessages(msgRes.data as PublicMessage[]);
         }
 
-        if (setRes.data) setSettings(setRes.data as CompanySettings);
+        if (setRes.data) {
+          const s = setRes.data as CompanySettings;
+          setSettings(s);
+          document.documentElement.style.setProperty(
+            '--font-heading',
+            `'${s.font_heading || 'Poppins'}', -apple-system, BlinkMacSystemFont, sans-serif`
+          );
+          document.documentElement.style.setProperty(
+            '--font-body',
+            `'${s.font_body || 'Calibri'}', 'Segoe UI', Arial, sans-serif`
+          );
+        }
       } catch (err) {
         if (active) {
           setError(err instanceof Error ? err.message : 'Unable to load messages.');

@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   generateSecureToken,
   getErrorMessage,
@@ -19,6 +20,113 @@ interface EmployeeBody {
   gift_description?: string;
   gift_price?: string;
   gift_image_url?: string;
+  employees?: EmployeeBody[];
+}
+
+async function createSingleEmployee(client: SupabaseClient, input: EmployeeBody) {
+  const cleanName = sanitizeText(input.full_name || '');
+  const cleanDesig = sanitizeText(input.designation || '');
+  const cleanGiftName = sanitizeText(input.gift_name || '');
+
+  if (!cleanName || !cleanDesig || !cleanGiftName) {
+    return {
+      ok: false as const,
+      error: 'Full name, designation, and assigned gift name are required',
+    };
+  }
+
+  const rawImgUrl = (input.gift_image_url || '').trim();
+  const safeImgUrl = sanitizeUrl(rawImgUrl);
+  if (rawImgUrl && !safeImgUrl) {
+    return {
+      ok: false as const,
+      error: 'Gift image must be a valid http://, https://, or private asset path',
+    };
+  }
+
+  const { data: emp, error: empErr } = await client
+    .from('employees')
+    .insert({
+      full_name: cleanName,
+      designation: cleanDesig,
+      personalized_greeting: sanitizeText(input.personalized_greeting || ''),
+    })
+    .select('*')
+    .single();
+
+  if (empErr || !emp) {
+    return { ok: false as const, error: empErr?.message || 'Failed to create employee' };
+  }
+
+  const token = generateSecureToken();
+  const giftPayload: Record<string, unknown> = {
+    employee_id: emp.id,
+    gift_name: cleanGiftName,
+    gift_description: sanitizeText(input.gift_description || ''),
+    gift_image_url: safeImgUrl,
+  };
+  if (input.gift_price !== undefined) {
+    giftPayload.gift_price = sanitizeText(input.gift_price || '');
+  }
+
+  let giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
+  if (giftRes.error && isMissingRelationError(giftRes.error) && 'gift_price' in giftPayload) {
+    delete giftPayload.gift_price;
+    giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
+  }
+
+  const qrRes = await client
+    .from('qr_tokens')
+    .insert({
+      employee_id: emp.id,
+      token,
+      is_active: true,
+    })
+    .select('*')
+    .single();
+
+  if (giftRes.error || qrRes.error) {
+    await client.from('employees').delete().eq('id', emp.id);
+    return {
+      ok: false as const,
+      error:
+        giftRes.error?.message ||
+        qrRes.error?.message ||
+        'Failed to assign gift or generate QR code',
+    };
+  }
+
+  let handoverData = null;
+  const handoverRes = await client
+    .from('gift_handovers')
+    .upsert(
+      {
+        employee_id: emp.id,
+        gift_id: giftRes.data.id,
+        status: 'assigned',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'employee_id' }
+    )
+    .select('*')
+    .single();
+  if (!handoverRes.error) {
+    handoverData = handoverRes.data;
+  }
+
+  return {
+    ok: true as const,
+    employee: {
+      ...emp,
+      gift: {
+        ...giftRes.data,
+        signed_image_url: await resolveGiftImageUrl(client, giftRes.data.gift_image_url),
+      },
+      qr_token: qrRes.data,
+      message: null,
+      gift_handover: handoverData,
+    },
+  };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -79,117 +187,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === 'POST') {
-      const {
-        full_name,
-        designation,
-        personalized_greeting,
-        gift_name,
-        gift_description,
-        gift_price,
-        gift_image_url,
-      } = parseBody<EmployeeBody>(req);
+      const body = parseBody<EmployeeBody>(req);
 
-      const cleanName = sanitizeText(full_name || '');
-      const cleanDesig = sanitizeText(designation || '');
-      const cleanGiftName = sanitizeText(gift_name || '');
+      // Bulk employee import mode: { employees: [...] }
+      if (Array.isArray(body.employees)) {
+        const list = body.employees;
+        if (list.length === 0) {
+          return res.status(400).json({ error: 'Provide at least one employee row to import' });
+        }
+        if (list.length > 500) {
+          return res.status(400).json({ error: 'Maximum 500 employees per bulk import batch' });
+        }
 
-      if (!cleanName || !cleanDesig || !cleanGiftName) {
-        return res
-          .status(400)
-          .json({ error: 'Full name, designation, and assigned gift name are required' });
-      }
+        const created: unknown[] = [];
+        const failed: { row: number; name: string; error: string }[] = [];
+        const chunkSize = 8;
 
-      const rawImgUrl = (gift_image_url || '').trim();
-      const safeImgUrl = sanitizeUrl(rawImgUrl);
-      if (rawImgUrl && !safeImgUrl) {
-        return res
-          .status(400)
-          .json({ error: 'Gift image must be a valid http://, https://, or private asset path' });
-      }
+        for (let i = 0; i < list.length; i += chunkSize) {
+          const chunk = list.slice(i, i + chunkSize);
+          const results = await Promise.all(
+            chunk.map(async (item, offset) => {
+              const rowNum = i + offset + 1;
+              const result = await createSingleEmployee(client, item);
+              return { rowNum, name: item.full_name || `Row ${rowNum}`, result };
+            })
+          );
+          for (const r of results) {
+            if (r.result.ok) {
+              created.push(r.result.employee);
+            } else {
+              failed.push({ row: r.rowNum, name: r.name, error: r.result.error });
+            }
+          }
+        }
 
-      const { data: emp, error: empErr } = await client
-        .from('employees')
-        .insert({
-          full_name: cleanName,
-          designation: cleanDesig,
-          personalized_greeting: sanitizeText(personalized_greeting || ''),
-        })
-        .select('*')
-        .single();
-
-      if (empErr || !emp) {
-        return res.status(500).json({ error: empErr?.message || 'Failed to create employee' });
-      }
-
-      const token = generateSecureToken();
-      const giftPayload: Record<string, unknown> = {
-        employee_id: emp.id,
-        gift_name: cleanGiftName,
-        gift_description: sanitizeText(gift_description || ''),
-        gift_image_url: safeImgUrl,
-      };
-      if (gift_price !== undefined) {
-        giftPayload.gift_price = sanitizeText(gift_price || '');
-      }
-
-      let giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
-      // Fallback if gift_price column not migrated yet
-      if (giftRes.error && isMissingRelationError(giftRes.error) && 'gift_price' in giftPayload) {
-        delete giftPayload.gift_price;
-        giftRes = await client.from('gifts').insert(giftPayload).select('*').single();
-      }
-
-      const qrRes = await client
-        .from('qr_tokens')
-        .insert({
-          employee_id: emp.id,
-          token,
-          is_active: true,
-        })
-        .select('*')
-        .single();
-
-      if (giftRes.error || qrRes.error) {
-        await client.from('employees').delete().eq('id', emp.id);
-        return res.status(500).json({
-          error:
-            giftRes.error?.message ||
-            qrRes.error?.message ||
-            'Failed to assign gift or generate QR code',
+        return res.status(created.length > 0 ? 201 : 400).json({
+          importedCount: created.length,
+          failedCount: failed.length,
+          created,
+          failed,
         });
       }
 
-      // Create gift_handovers record (non-fatal if migration 002 hasn't run yet)
-      let handoverData = null;
-      const handoverRes = await client
-        .from('gift_handovers')
-        .upsert(
-          {
-            employee_id: emp.id,
-            gift_id: giftRes.data.id,
-            status: 'assigned',
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'employee_id' }
-        )
-        .select('*')
-        .single();
-      if (!handoverRes.error) {
-        handoverData = handoverRes.data;
+      // Single employee creation
+      const result = await createSingleEmployee(client, body);
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error });
       }
-
-      return res.status(201).json({
-        employee: {
-          ...emp,
-          gift: {
-            ...giftRes.data,
-            signed_image_url: await resolveGiftImageUrl(client, giftRes.data.gift_image_url),
-          },
-          qr_token: qrRes.data,
-          message: null,
-          gift_handover: handoverData,
-        },
-      });
+      return res.status(201).json({ employee: result.employee });
     }
 
     if (req.method === 'PUT') {
@@ -236,7 +281,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(500).json({ error: empErr.message });
       }
 
-      // Keep public_messages display name/designation in sync if already submitted
       await client
         .from('public_messages')
         .update({

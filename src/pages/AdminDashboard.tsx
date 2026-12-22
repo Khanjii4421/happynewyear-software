@@ -42,6 +42,7 @@ import type {
 } from '../types/database';
 import { AdminQrSheet } from '../components/AdminQrSheet';
 import { LiveActivityChart } from '../components/LiveActivityChart';
+import { BulkEmployeeModal } from '../components/BulkEmployeeModal';
 
 type Tab =
   | 'overview'
@@ -106,6 +107,7 @@ export function AdminDashboard() {
   const [search, setSearch] = useState('');
   const [designationFilter, setDesignationFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [editingEmp, setEditingEmp] = useState<EmployeeWithDetails | null>(null);
   const [detailEmp, setDetailEmp] = useState<EmployeeWithDetails | null>(null);
   const [formState, setFormState] = useState({
@@ -238,7 +240,16 @@ export function AdminDashboard() {
       if (setRes.error) {
         errors.push(`Failed to load portal settings: ${setRes.error.message}`);
       } else if (setRes.data) {
-        setSettings(setRes.data as CompanySettings);
+        const s = setRes.data as CompanySettings;
+        setSettings(s);
+        document.documentElement.style.setProperty(
+          '--font-heading',
+          `'${s.font_heading || 'Poppins'}', -apple-system, BlinkMacSystemFont, sans-serif`
+        );
+        document.documentElement.style.setProperty(
+          '--font-body',
+          `'${s.font_body || 'Calibri'}', 'Segoe UI', Arial, sans-serif`
+        );
       }
 
       if (errors.length > 0) {
@@ -915,14 +926,24 @@ export function AdminDashboard() {
                   ))}
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={openAddModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#111820] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] hover:bg-[#1E2936] cursor-pointer"
-              >
-                <Plus className="h-4 w-4 text-[#C6A66B]" />
-                <span>Add Employee</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkModalOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#C6A66B]/60 bg-white px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:bg-[#E9E2D5]/50 cursor-pointer"
+                >
+                  <Upload className="h-4 w-4 text-[#C6A66B]" />
+                  <span>Bulk Add</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#111820] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#F7F5F0] hover:bg-[#1E2936] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4 text-[#C6A66B]" />
+                  <span>Add Employee</span>
+                </button>
+              </div>
             </div>
 
             {filteredEmployees.length === 0 ? (
@@ -1177,6 +1198,9 @@ export function AdminDashboard() {
         {/* TAB 5: MESSAGES MODERATION */}
         {tab === 'messages' && (
           <div className="space-y-4">
+            <div className="rounded-2xl border border-[#C6A66B]/30 bg-white px-5 py-3.5 text-xs text-[#111820]/75">
+              New employee messages are <strong>published directly</strong> to the public Message Wall (no approval required). You can still edit, hide, reject, or delete any message below.
+            </div>
             {messages.length === 0 ? (
               <div className="rounded-3xl border border-[#C6A66B]/25 bg-white p-10 text-center text-sm text-[#111820]/60">
                 No employee messages submitted yet.
@@ -1499,7 +1523,7 @@ export function AdminDashboard() {
                     </label>
                     <input
                       type="text"
-                      value={settings.font_heading || 'Cormorant Garamond'}
+                      value={settings.font_heading || 'Poppins'}
                       onChange={(e) => setSettings({ ...settings, font_heading: e.target.value })}
                       className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
                     />
@@ -1510,7 +1534,7 @@ export function AdminDashboard() {
                     </label>
                     <input
                       type="text"
-                      value={settings.font_body || 'Plus Jakarta Sans'}
+                      value={settings.font_body || 'Calibri'}
                       onChange={(e) => setSettings({ ...settings, font_body: e.target.value })}
                       className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
                     />
@@ -1591,6 +1615,17 @@ export function AdminDashboard() {
             </div>
           ))}
       </main>
+
+      {/* Bulk Add Employees Modal */}
+      {bulkModalOpen && (
+        <BulkEmployeeModal
+          authHeaders={authHeaders}
+          onClose={() => setBulkModalOpen(false)}
+          onUnauthorized={handleUnauthorized}
+          onImported={() => loadAll(token)}
+          onViewQrCodes={() => setTab('qr')}
+        />
+      )}
 
       {/* Add/Edit Employee Modal */}
       {modalOpen && (

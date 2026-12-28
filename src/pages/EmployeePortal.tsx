@@ -223,19 +223,23 @@ export function EmployeePortal() {
         fireworks={screen === 'welcome' || screen === 'celebration' || screen === 'success'}
       />
 
-      {/* Company Logo Header (borderless, no box) */}
-      <header className="relative z-20 mx-auto w-full max-w-2xl px-6 pt-7 pb-2 flex flex-col items-center justify-center text-center">
+      {/* Company Logo Header (borderless, no box, subtle golden side glow) */}
+      <header className="relative z-20 mx-auto w-full max-w-2xl px-6 pt-6 pb-1 flex flex-col items-center justify-center text-center">
         {(settings.logo_url || settings.company_name) && (
-          <div className="flex items-center gap-3">
+          <div className="relative flex items-center gap-3">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-x-8 -inset-y-3 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(232,206,148,0.28)_0%,transparent_70%)] blur-md"
+            />
             {settings.logo_url && (
               <img
                 src={settings.logo_url}
                 alt={settings.company_name || 'Company Logo'}
-                className="h-10 sm:h-12 w-auto object-contain"
+                className="relative h-10 sm:h-12 w-auto object-contain drop-shadow-[0_0_16px_rgba(232,206,148,0.6)]"
               />
             )}
             {settings.company_name && (
-              <span className="font-heading text-lg sm:text-xl font-semibold tracking-[0.14em] uppercase text-[#F7F5F0]">
+              <span className="relative font-heading text-lg sm:text-xl font-semibold tracking-[0.14em] uppercase text-[#F7F5F0] drop-shadow-[0_0_14px_rgba(232,206,148,0.55)]">
                 {settings.company_name}
               </span>
             )}
@@ -264,28 +268,14 @@ export function EmployeePortal() {
               </h1>
             )}
 
-            <div className="stage-stagger my-5 flex items-center justify-center gap-3 w-52">
+            <div className="stage-stagger my-4 flex items-center justify-center gap-3 w-52">
               <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C6A66B]" />
               <span className="text-[#E8CE94] text-sm">★</span>
               <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C6A66B]" />
             </div>
 
-            <p className="stage-stagger font-heading text-lg sm:text-xl text-[#F7F5F0]/90">
-              {settings.welcome_heading}
-            </p>
-            <p className="stage-stagger mt-1 text-sm sm:text-base text-[#F7F5F0]/75">
-              {settings.welcome_description}
-            </p>
-
-            {/* Scratch Prompt + Personalized Greeting Inside Scratch Card */}
-            <div className="stage-stagger mt-7 w-full">
-              {!msgRevealed && (
-                <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#E8CE94]/45 bg-[#C6A66B]/15 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#F3DEAA] animate-pulse">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Scratch Below to Reveal Your Message</span>
-                </div>
-              )}
-
+            {/* Personalized Greeting Inside Scratch Card */}
+            <div className="stage-stagger mt-3 w-full">
               <ScratchCard
                 alreadyRevealed={msgRevealed}
                 onRevealComplete={handleScratchRevealed}
@@ -316,11 +306,7 @@ export function EmployeePortal() {
         {screen === 'celebration' && (
           <section className="w-full text-center flex flex-col items-center">
             <div className="stage-stagger midnight-glass w-full rounded-[2rem] px-6 py-8 sm:px-9">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#E8CE94] bg-[#C6A66B]/20 text-[#F3DEAA] shadow-[0_0_36px_rgba(232,206,148,0.4)]">
-                <Gift className="h-8 w-8" />
-              </div>
-
-              <h2 className="mt-5 font-heading text-3xl sm:text-4xl font-bold gold-shine-text">
+              <h2 className="font-heading text-3xl sm:text-4xl font-bold gold-shine-text">
                 Congratulations!
               </h2>
               <p className="mt-2 text-sm text-[#F7F5F0]/85 leading-relaxed">
@@ -336,15 +322,11 @@ export function EmployeePortal() {
                 </p>
               </div>
 
-              <p className="mt-5 text-xs sm:text-sm text-[#E8CE94]/90 leading-relaxed">
-                Claim your gift at this link — tap below to send your code directly on WhatsApp:
-              </p>
-
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-vibrate gold-btn mt-4 w-full inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
+                className="btn-vibrate gold-btn mt-6 w-full inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
               >
                 <span>Claim Your Gift on WhatsApp</span>
                 <ArrowRight className="h-4 w-4" />

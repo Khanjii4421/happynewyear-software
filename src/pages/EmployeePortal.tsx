@@ -5,16 +5,12 @@ import {
   ArrowRight,
   Check,
   Gift,
-  Music2,
   Pencil,
   Sparkles,
   User,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { extractApiError, parseJsonSafe } from '../lib/http';
 import { formatDisplayName } from '../lib/names';
-import { unlockAndCelebrateSound } from '../lib/fireworkAudio';
 import type { EmployeePortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
@@ -37,9 +33,6 @@ export function EmployeePortal() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
-  const [sfxEnabled, setSfxEnabled] = useState(true);
-  const [musicPlaying, setMusicPlaying] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -115,18 +108,7 @@ export function EmployeePortal() {
     return () => ctx.revert();
   }, [data, screen]);
 
-  const startMusicIfConfigured = () => {
-    if (audioRef.current && data?.settings.enable_music && data.settings.music_url && !musicPlaying) {
-      audioRef.current
-        .play()
-        .then(() => setMusicPlaying(true))
-        .catch(() => {});
-    }
-  };
-
   const handleLetsCelebrate = () => {
-    if (sfxEnabled) unlockAndCelebrateSound();
-    startMusicIfConfigured();
     setBurstTrigger((prev) => prev + 1);
     setScreen('celebration');
   };
@@ -134,7 +116,6 @@ export function EmployeePortal() {
   const handleBoxRevealed = () => {
     setCodeRevealed(true);
     setBurstTrigger((prev) => prev + 1);
-    if (sfxEnabled) unlockAndCelebrateSound();
   };
 
   const handleSubmitMessage = async (e: React.FormEvent) => {
@@ -172,7 +153,6 @@ export function EmployeePortal() {
           extractApiError(parsed.data, `Could not submit your message (HTTP ${res.status})`)
         );
       }
-      if (sfxEnabled) unlockAndCelebrateSound();
       setScreen('success');
       setBurstTrigger((prev) => prev + 1);
     } catch (err) {
@@ -180,27 +160,6 @@ export function EmployeePortal() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const toggleMusic = () => {
-    if (!audioRef.current) return;
-    if (musicPlaying) {
-      audioRef.current.pause();
-      setMusicPlaying(false);
-    } else {
-      audioRef.current
-        .play()
-        .then(() => setMusicPlaying(true))
-        .catch(() => {});
-    }
-  };
-
-  const toggleSfx = () => {
-    setSfxEnabled((prev) => {
-      const next = !prev;
-      if (next) unlockAndCelebrateSound();
-      return next;
-    });
   };
 
   if (loading) {
@@ -254,35 +213,7 @@ export function EmployeePortal() {
         enabled={animationsEnabled}
         burstTrigger={burstTrigger}
         fireworks={screen === 'welcome' || screen === 'celebration' || screen === 'success'}
-        soundEnabled={sfxEnabled && animationsEnabled}
       />
-
-      {/* Sound Controls (Fireworks Sound + Optional Uploaded Music) */}
-      <div className="fixed bottom-5 right-5 z-40 flex items-center gap-2">
-        {settings.enable_music && settings.music_url && (
-          <>
-            <audio ref={audioRef} src={settings.music_url} loop preload="none" />
-            <button
-              type="button"
-              onClick={toggleMusic}
-              aria-label={musicPlaying ? 'Pause background music' : 'Play background music'}
-              title={musicPlaying ? 'Pause music' : 'Play music'}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/55 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
-            >
-              <Music2 className={`h-4 w-4 ${musicPlaying ? 'text-[#F3DEAA]' : 'opacity-45'}`} />
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={toggleSfx}
-          aria-label={sfxEnabled ? 'Mute firework sounds' : 'Enable firework sounds'}
-          title={sfxEnabled ? 'Mute fireworks sound' : 'Turn on fireworks sound'}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-[#C6A66B]/55 bg-[#111820]/85 text-[#E8CE94] shadow-lg backdrop-blur transition hover:scale-105 cursor-pointer"
-        >
-          {sfxEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5 opacity-55" />}
-        </button>
-      </div>
 
       {/* Company Logo Header (borderless, no box) */}
       <header className="relative z-20 mx-auto w-full max-w-2xl px-6 pt-7 pb-2 flex flex-col items-center justify-center text-center">

@@ -19,8 +19,6 @@ import {
   ExternalLink,
   Upload,
   RefreshCw,
-  Volume2,
-  VolumeX,
   CheckCircle2,
   PackageCheck,
   Eye,
@@ -28,7 +26,6 @@ import {
   Send,
   AlertTriangle,
   CopyPlus,
-  Music2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { extractApiError, parseJsonSafe } from '../lib/http';
@@ -55,27 +52,6 @@ type Tab =
   | 'messages'
   | 'tracking'
   | 'settings';
-
-function playHandoverChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(659.25, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(987.77, ctx.currentTime + 0.14);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
-  } catch {
-    // Ignore audio errors cleanly
-  }
-}
 
 const HANDOVER_LABEL: Record<GiftHandoverStatus, string> = {
   assigned: 'Assigned',
@@ -127,7 +103,6 @@ export function AdminDashboard() {
   const [uploadingGiftImg, setUploadingGiftImg] = useState(false);
 
   // Gift Assignments controls
-  const [handoverMuted, setHandoverMuted] = useState(false);
   const [giftFilter, setGiftFilter] = useState<'all' | GiftHandoverStatus>('all');
   const [giftModalEmp, setGiftModalEmp] = useState<EmployeeWithDetails | null>(null);
   const [giftForm, setGiftForm] = useState({
@@ -148,7 +123,6 @@ export function AdminDashboard() {
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
   const [settingsError, setSettingsError] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingMusic, setUploadingMusic] = useState(false);
 
   const authHeaders = useMemo(
     () => ({
@@ -491,9 +465,6 @@ export function AdminDashboard() {
         );
         return;
       }
-      if (status === 'handed_over' && settings?.enable_handover_sound && !handoverMuted) {
-        playHandoverChime();
-      }
       await loadAll(token);
     } catch (err) {
       setPageError(err instanceof Error ? err.message : 'Unable to update handover status.');
@@ -649,31 +620,6 @@ export function AdminDashboard() {
     const file = e.target.files?.[0];
     if (!file) return;
     await uploadAndSaveLogoFile(file);
-  };
-
-  const handleMusicUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !settings) return;
-    setUploadingMusic(true);
-    setSettingsError('');
-    try {
-      const ext = file.name.split('.').pop() || 'mp3';
-      const path = `music-${Date.now()}.${ext}`;
-      const { error } = await supabase.storage.from('company-assets').upload(path, file, {
-        upsert: true,
-      });
-      if (error) {
-        setSettingsError(`Music upload failed: ${error.message}`);
-        return;
-      }
-      const { data } = supabase.storage.from('company-assets').getPublicUrl(path);
-      setSettings({ ...settings, music_url: data.publicUrl, enable_music: true });
-      setSettingsSavedMsg('Music uploaded! Click Save Settings to apply it across the portal.');
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : 'Music upload failed.');
-    } finally {
-      setUploadingMusic(false);
-    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -1147,17 +1093,6 @@ export function AdminDashboard() {
                   <option value="ready_for_handover" className="text-[#111820]">Ready for Handover</option>
                   <option value="handed_over" className="text-[#111820]">Handed Over</option>
                 </select>
-                {settings?.enable_handover_sound && (
-                  <button
-                    type="button"
-                    onClick={() => setHandoverMuted((m) => !m)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#C6A66B]/40 px-3 py-1.5 text-xs text-[#E8CE94] cursor-pointer"
-                    title={handoverMuted ? 'Unmute handover chime' : 'Mute handover chime'}
-                  >
-                    {handoverMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                    <span>{handoverMuted ? 'Muted' : 'Chime On'}</span>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -1645,61 +1580,6 @@ export function AdminDashboard() {
                     />
                     <span>Enable Celebration Animations</span>
                   </label>
-                  <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.enable_music}
-                      onChange={(e) => setSettings({ ...settings, enable_music: e.target.checked })}
-                    />
-                    <span>Optional Background Music (Off by Default)</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.enable_handover_sound)}
-                      onChange={(e) =>
-                        setSettings({ ...settings, enable_handover_sound: e.target.checked })
-                      }
-                    />
-                    <span>Admin Gift Handover Chime</span>
-                  </label>
-                </div>
-
-                <div className="space-y-3">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#111820]/65">
-                    Background Music (Upload Audio File or Paste URL)
-                  </label>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#C6A66B]/60 bg-[#F7F5F0] px-4 py-2.5 text-xs font-semibold text-[#111820] hover:border-[#C6A66B] cursor-pointer">
-                      <Music2 className="h-4 w-4 text-[#C6A66B]" />
-                      <span>{uploadingMusic ? 'Uploading...' : settings.music_url ? 'Replace Music File' : 'Upload Music (MP3 / WAV)'}</span>
-                      <input
-                        type="file"
-                        accept="audio/*,.mp3,.wav,.ogg,.m4a"
-                        onChange={handleMusicUpload}
-                        className="hidden"
-                      />
-                    </label>
-                    {settings.music_url && (
-                      <button
-                        type="button"
-                        onClick={() => setSettings({ ...settings, music_url: '', enable_music: false })}
-                        className="text-xs text-red-600 hover:underline cursor-pointer"
-                      >
-                        Remove Music
-                      </button>
-                    )}
-                  </div>
-                  {settings.music_url && (
-                    <audio controls src={settings.music_url} className="w-full h-9" />
-                  )}
-                  <input
-                    type="url"
-                    placeholder="Or paste direct audio URL (https://example.com/celebration.mp3)"
-                    value={settings.music_url || ''}
-                    onChange={(e) => setSettings({ ...settings, music_url: e.target.value })}
-                    className="w-full rounded-xl border border-[#111820]/15 px-3.5 py-2.5 text-sm"
-                  />
                 </div>
               </div>
 

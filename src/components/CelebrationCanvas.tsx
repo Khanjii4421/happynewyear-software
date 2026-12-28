@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { playFireworkSound } from '../lib/fireworkAudio';
 
 interface CelebrationCanvasProps {
   enabled: boolean;
   burstTrigger?: number;
   fireworks?: boolean;
-  soundEnabled?: boolean;
 }
 
 interface Particle {
@@ -50,17 +48,11 @@ export function CelebrationCanvas({
   enabled,
   burstTrigger = 0,
   fireworks = true,
-  soundEnabled = false,
 }: CelebrationCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const raysRef = useRef<FireworkRay[]>([]);
   const flashesRef = useRef<Flash[]>([]);
-  const soundRef = useRef(soundEnabled);
-
-  useEffect(() => {
-    soundRef.current = soundEnabled;
-  }, [soundEnabled]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -129,7 +121,7 @@ export function CelebrationCanvas({
       });
     }
 
-    const spawnFirework = (x: number, y: number, big = false, withSound = false) => {
+    const spawnFirework = (x: number, y: number, big = false) => {
       const palette = goldPalettes[Math.floor(Math.random() * goldPalettes.length)];
       const outerCount = big ? (isMobile ? 28 : 42) : isMobile ? 20 : 30;
       const innerCount = big ? 18 : 12;
@@ -181,19 +173,15 @@ export function CelebrationCanvas({
           gravity: 0.028,
         });
       }
-
-      if (withSound && soundRef.current) {
-        playFireworkSound(big ? 'grand' : 'soft');
-      }
     };
 
     let lastFw = 0;
     if (fireworks) {
-      spawnFirework(canvas.width * 0.16, canvas.height * 0.15, true, false);
-      spawnFirework(canvas.width * 0.84, canvas.height * 0.14, true, false);
+      spawnFirework(canvas.width * 0.16, canvas.height * 0.15, true);
+      spawnFirework(canvas.width * 0.84, canvas.height * 0.14, true);
       setTimeout(() => {
         if (canvasRef.current) {
-          spawnFirework(canvas.width * 0.5, canvas.height * 0.11, false, false);
+          spawnFirework(canvas.width * 0.5, canvas.height * 0.11, false);
         }
       }, 600);
     }
@@ -205,12 +193,12 @@ export function CelebrationCanvas({
         lastFw = time;
         const fx = canvas.width * (0.1 + Math.random() * 0.8);
         const fy = canvas.height * (0.08 + Math.random() * 0.24);
-        spawnFirework(fx, fy, Math.random() > 0.45, true);
+        spawnFirework(fx, fy, Math.random() > 0.45);
         if (!isMobile && Math.random() > 0.55) {
           const fx2 = canvas.width * (0.1 + Math.random() * 0.8);
           const fy2 = canvas.height * (0.09 + Math.random() * 0.22);
           setTimeout(() => {
-            if (canvasRef.current) spawnFirework(fx2, fy2, false, false);
+            if (canvasRef.current) spawnFirework(fx2, fy2, false);
           }, 260);
         }
       }

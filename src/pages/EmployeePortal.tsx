@@ -14,7 +14,7 @@ import { formatDisplayName } from '../lib/names';
 import type { EmployeePortalPayload } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
-import { GiftBox3D } from '../components/GiftBox3D';
+import { ScratchCard } from '../components/ScratchCard';
 
 type ScreenStep = 'welcome' | 'celebration' | 'form' | 'success';
 
@@ -109,6 +109,9 @@ export function EmployeePortal() {
   }, [data, screen]);
 
   const handleLetsCelebrate = () => {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(40);
+    }
     setBurstTrigger((prev) => prev + 1);
     setScreen('celebration');
   };
@@ -243,7 +246,7 @@ export function EmployeePortal() {
         {screen === 'welcome' && (
           <section className="w-full text-center flex flex-col items-center">
             {isDefaultTitle ? (
-              <h1 className="stage-stagger font-heading font-semibold leading-[0.95] tracking-[0.04em] gold-text">
+              <h1 className="reveal-top-down font-heading font-semibold leading-[0.95] tracking-[0.04em] gold-shine-text">
                 <span className="block text-5xl sm:text-6xl">HAPPY</span>
                 <span className="block text-5xl sm:text-6xl mt-1">NEW YEAR</span>
                 <span className="block text-7xl sm:text-8xl mt-1 font-bold tracking-[0.08em]">
@@ -251,7 +254,7 @@ export function EmployeePortal() {
                 </span>
               </h1>
             ) : (
-              <h1 className="stage-stagger font-heading text-5xl sm:text-6xl font-semibold leading-tight gold-text">
+              <h1 className="reveal-top-down font-heading text-5xl sm:text-6xl font-semibold leading-tight gold-shine-text">
                 {titleUpper}
               </h1>
             )}
@@ -283,7 +286,7 @@ export function EmployeePortal() {
             <button
               type="button"
               onClick={handleLetsCelebrate}
-              className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+              className="stage-stagger btn-vibrate gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
             >
               <span>Let&apos;s Celebrate</span>
               <ArrowRight className="h-4 w-4" />
@@ -291,13 +294,17 @@ export function EmployeePortal() {
           </section>
         )}
 
-        {/* Screen 2 — Interactive Gift Box (Click → Lid Opens → Flips & Reveals Pickup Code like BY-002) */}
+        {/* Screen 2 — Interactive Scratch Card */}
         {screen === 'celebration' && (
           <section className="w-full text-center flex flex-col items-center">
             <div className="stage-stagger w-full flex justify-center">
-              <GiftBox3D
+              <ScratchCard
                 pickupCode={pickupCode}
-                animationsEnabled={animationsEnabled}
+                revealTitle={settings.gift_section_heading || 'Your Golden Surprise'}
+                revealSubtitle={
+                  settings.celebration_description ||
+                  'Present this code at the celebration desk to claim your hamper.'
+                }
                 alreadyRevealed={codeRevealed}
                 onRevealComplete={handleBoxRevealed}
               />
@@ -349,38 +356,38 @@ export function EmployeePortal() {
               </p>
 
               <div className="mt-7 space-y-4">
-                <div className="flex items-start gap-3.5 rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner">
-                  <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E9E2D5] text-[#111820]">
+                <div className="glass-field flex items-start gap-3.5 rounded-2xl px-4 py-3.5 text-[#F7F5F0]">
+                  <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E8CE94]/35 bg-[#C6A66B]/20 text-[#F3DEAA]">
                     <User className="h-4 w-4" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <label
-                      htmlFor="employeeNameReadonly"
-                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#111820]/55"
+                      htmlFor="honoredMemberReadonly"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#E8CE94]/80"
                     >
-                      Employee Name
+                      Honored Member
                     </label>
                     <input
-                      id="employeeNameReadonly"
+                      id="honoredMemberReadonly"
                       type="text"
                       readOnly
                       aria-readonly="true"
                       value={displayName}
-                      className="mt-0.5 w-full bg-transparent text-base font-medium text-[#111820] focus:outline-none cursor-default"
+                      className="mt-0.5 w-full bg-transparent text-base font-medium text-[#F7F5F0] focus:outline-none cursor-default"
                     />
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#F7F5F0] px-4 py-3.5 text-[#111820] shadow-inner focus-within:ring-2 focus-within:ring-[#C6A66B]">
+                <div className="glass-field rounded-2xl px-4 py-3.5 text-[#F7F5F0] focus-within:ring-2 focus-within:ring-[#E8CE94]/60">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <label
                       htmlFor="newYearMessage"
-                      className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#111820]/60"
+                      className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#E8CE94]/85"
                     >
-                      <Pencil className="h-3.5 w-3.5 text-[#9E7E43]" />
+                      <Pencil className="h-3.5 w-3.5 text-[#E8CE94]" />
                       <span>Your New Year Message</span>
                     </label>
-                    <span className="text-[11px] font-medium text-[#111820]/45">
+                    <span className="text-[11px] font-medium text-[#F7F5F0]/55">
                       {message.length}/{MAX_MESSAGE_LENGTH}
                     </span>
                   </div>
@@ -392,7 +399,7 @@ export function EmployeePortal() {
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Share a wish, a funny thought or a memorable message for our team..."
-                    className="w-full resize-none bg-transparent text-sm sm:text-base leading-relaxed text-[#111820] placeholder:text-[#111820]/40 focus:outline-none"
+                    className="w-full resize-none bg-transparent text-sm sm:text-base leading-relaxed text-[#F7F5F0] placeholder:text-[#F7F5F0]/40 focus:outline-none"
                   />
                 </div>
 

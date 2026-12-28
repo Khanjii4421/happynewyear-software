@@ -1520,7 +1520,7 @@ export function AdminDashboard() {
 
               <div className="rounded-3xl border border-[#C6A66B]/25 bg-white p-6 space-y-4 shadow-sm">
                 <h3 className="font-heading text-xl font-semibold">
-                  Theme Colors, Typography & Sound
+                  Theme Colors &amp; Typography
                 </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                   {[

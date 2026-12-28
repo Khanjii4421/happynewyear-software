@@ -259,32 +259,31 @@ async function renderEditorialQrCard(
   drawLeafBranch(ctx, W - 20, H - 350, -108, 1.12, '#859A80', '#6E8469', 5);
   drawLeafBranch(ctx, W - 75, H + 12, -138, 0.92, '#96AA91', '#7A8F75', 4);
 
-  // Company Logo — borderless, boxless, cleanly scaled & readable
+  // Company Logo — borderless, boxless, cleanly scaled & readable (or spaced L O G O)
   ctx.textAlign = 'center';
-  let titleY = 340;
+  const titleY = 315;
   if (logoCanvas && logoCanvas.width > 0 && logoCanvas.height > 0) {
     const maxH = 88;
     const ratio = logoCanvas.width / logoCanvas.height;
     const drawH = Math.min(maxH, 340 / Math.max(ratio, 0.25));
     const drawW = drawH * ratio;
-    ctx.drawImage(logoCanvas, (W - drawW) / 2, 122 + (maxH - drawH) / 2, drawW, drawH);
-    titleY = 335;
-  } else if (companyName) {
+    ctx.drawImage(logoCanvas, (W - drawW) / 2, 108 + (maxH - drawH) / 2, drawW, drawH);
+  } else {
+    const brandText = (companyName || 'LOGO').toUpperCase().split('').join('  ');
     ctx.fillStyle = '#1D2024';
-    ctx.font = "600 32px 'Poppins', sans-serif";
-    drawTruncatedText(ctx, companyName.toUpperCase(), W / 2, 198, W - 260);
-    titleY = 335;
+    ctx.font = "400 54px 'Poppins', sans-serif";
+    drawTruncatedText(ctx, brandText, W / 2, 184, W - 260);
   }
 
-  // Heading: HELLO 2027 (Poppins)
+  // Heading: Hello 2027 (Calligraphy script matching template)
   ctx.fillStyle = '#1D2024';
-  ctx.font = "700 104px 'Poppins', sans-serif";
-  ctx.fillText('HELLO 2027', W / 2, titleY);
+  ctx.font = "400 132px 'Great Vibes', 'Brush Script MT', cursive";
+  ctx.fillText('Hello 2027', W / 2, titleY);
 
   // Subtitle: A little surprise awaits you (Calibri)
   ctx.fillStyle = '#2A2E33';
-  ctx.font = "400 40px 'Calibri', 'Segoe UI', Arial, sans-serif";
-  ctx.fillText('A little surprise awaits you', W / 2, titleY + 66);
+  ctx.font = "400 38px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.fillText('A little surprise awaits you', W / 2, titleY + 68);
 
   // PURE, CLEAN QR CODE inside white + thin champagne-gold double frame
   const outerSize = 456;

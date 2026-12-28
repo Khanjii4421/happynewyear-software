@@ -26,7 +26,7 @@ export function EmployeePortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState<ScreenStep>('welcome');
-  const [codeRevealed, setCodeRevealed] = useState(false);
+  const [msgRevealed, setMsgRevealed] = useState(false);
 
   const [burstTrigger, setBurstTrigger] = useState(0);
   const [message, setMessage] = useState('');
@@ -54,7 +54,7 @@ export function EmployeePortal() {
         setData(payload);
         if (payload.submission) {
           setScreen('success');
-          setCodeRevealed(true);
+          setMsgRevealed(true);
         }
         if (payload.settings) {
           const s = payload.settings;
@@ -108,7 +108,7 @@ export function EmployeePortal() {
     return () => ctx.revert();
   }, [data, screen]);
 
-  const handleLetsCelebrate = () => {
+  const handleClaimHamperClick = () => {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       navigator.vibrate(40);
     }
@@ -116,8 +116,8 @@ export function EmployeePortal() {
     setScreen('celebration');
   };
 
-  const handleBoxRevealed = () => {
-    setCodeRevealed(true);
+  const handleScratchRevealed = () => {
+    setMsgRevealed(true);
     setBurstTrigger((prev) => prev + 1);
   };
 
@@ -206,6 +206,11 @@ export function EmployeePortal() {
   const pickupCode = employee.pickup_code || 'NY-001';
   const personalGreeting = employee.personalized_greeting || settings.default_greeting;
 
+  const whatsappText = encodeURIComponent(
+    `Hello! I am ${displayName}. I am claiming my New Year 2027 Hamper.\nMy Pickup Code: ${pickupCode}`
+  );
+  const whatsappUrl = `https://wa.me/923491887803?text=${whatsappText}`;
+
   const titleUpper = settings.new_year_title.trim();
   const isDefaultTitle = titleUpper.toUpperCase() === 'HAPPY NEW YEAR 2027';
 
@@ -272,68 +277,87 @@ export function EmployeePortal() {
               {settings.welcome_description}
             </p>
 
-            {/* Personalized Greeting Card: "Dear" above, "Mr Bilal Yousaf" / "Miss ..." below */}
-            <div className="stage-stagger midnight-glass mt-7 w-full rounded-3xl px-6 py-5 sm:px-8">
-              <p className="text-xs uppercase tracking-[0.26em] text-[#E8CE94]">Dear</p>
-              <p className="mt-0.5 font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
-                {displayName}
-              </p>
-              <p className="mt-2.5 text-sm text-[#E8CE94]/90 leading-relaxed">
-                {personalGreeting}
-              </p>
+            {/* Scratch Prompt + Personalized Greeting Inside Scratch Card */}
+            <div className="stage-stagger mt-7 w-full">
+              {!msgRevealed && (
+                <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#E8CE94]/45 bg-[#C6A66B]/15 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#F3DEAA] animate-pulse">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Scratch Below to Reveal Your Message</span>
+                </div>
+              )}
+
+              <ScratchCard
+                alreadyRevealed={msgRevealed}
+                onRevealComplete={handleScratchRevealed}
+                vibrateHint={!msgRevealed}
+              >
+                <p className="text-xs uppercase tracking-[0.26em] text-[#E8CE94]">Dear</p>
+                <p className="mt-0.5 font-heading text-2xl sm:text-3xl font-semibold text-[#F7F5F0]">
+                  {displayName}
+                </p>
+                <p className="mt-2.5 text-sm text-[#E8CE94]/95 leading-relaxed">
+                  {personalGreeting}
+                </p>
+              </ScratchCard>
             </div>
 
             <button
               type="button"
-              onClick={handleLetsCelebrate}
-              className="stage-stagger btn-vibrate gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+              onClick={handleClaimHamperClick}
+              className="stage-stagger btn-vibrate gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-8 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] cursor-pointer"
             >
-              <span>Let&apos;s Celebrate</span>
+              <span>Claim Your New Year Hamper</span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </section>
         )}
 
-        {/* Screen 2 — Interactive Scratch Card */}
+        {/* Screen 2 — Congratulations + WhatsApp Claim Link (No Extra Scratch) */}
         {screen === 'celebration' && (
           <section className="w-full text-center flex flex-col items-center">
-            <div className="stage-stagger w-full flex justify-center">
-              <ScratchCard
-                pickupCode={pickupCode}
-                revealTitle={settings.gift_section_heading || 'Your Golden Surprise'}
-                revealSubtitle={
-                  settings.celebration_description ||
-                  'Present this code at the celebration desk to claim your hamper.'
-                }
-                alreadyRevealed={codeRevealed}
-                onRevealComplete={handleBoxRevealed}
-              />
-            </div>
+            <div className="stage-stagger midnight-glass w-full rounded-[2rem] px-6 py-8 sm:px-9">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#E8CE94] bg-[#C6A66B]/20 text-[#F3DEAA] shadow-[0_0_36px_rgba(232,206,148,0.4)]">
+                <Gift className="h-8 w-8" />
+              </div>
 
-            <div className="stage-stagger my-3 flex items-center justify-center gap-3 w-40">
-              <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C6A66B]" />
-              <span className="text-[#E8CE94] text-xs">★</span>
-              <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C6A66B]" />
-            </div>
+              <h2 className="mt-5 font-heading text-3xl sm:text-4xl font-bold gold-shine-text">
+                Congratulations!
+              </h2>
+              <p className="mt-2 text-sm text-[#F7F5F0]/85 leading-relaxed">
+                {displayName}, your New Year 2027 gift hamper is ready to claim.
+              </p>
 
-            <h2 className="stage-stagger font-heading text-2xl sm:text-3xl font-semibold leading-tight gold-text">
-              {settings.celebration_heading || 'A Little Celebration, A Big Thank You!'}
-            </h2>
-            <p className="stage-stagger mt-2 max-w-sm text-sm text-[#F7F5F0]/80 leading-relaxed">
-              {settings.celebration_description ||
-                'Your presence makes our team special. Share a New Year wish with us!'}
-            </p>
+              <div className="glass-field mt-6 rounded-2xl px-6 py-4">
+                <p className="text-[10px] uppercase tracking-[0.26em] text-[#E8CE94]">
+                  Your Pickup Code
+                </p>
+                <p className="mt-1 font-heading text-3xl sm:text-4xl font-bold tracking-[0.14em] gold-shine-text select-all">
+                  {pickupCode}
+                </p>
+              </div>
 
-            {codeRevealed && (
+              <p className="mt-5 text-xs sm:text-sm text-[#E8CE94]/90 leading-relaxed">
+                Claim your gift at this link — tap below to send your code directly on WhatsApp:
+              </p>
+
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-vibrate gold-btn mt-4 w-full inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
+              >
+                <span>Claim Your Gift on WhatsApp</span>
+                <ArrowRight className="h-4 w-4" />
+              </a>
+
               <button
                 type="button"
                 onClick={() => setScreen('form')}
-                className="stage-stagger gold-btn mt-7 inline-flex items-center gap-2.5 rounded-full px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#E8CE94]/80 hover:text-[#F3DEAA] underline underline-offset-4 cursor-pointer"
               >
-                <span>Leave Your Message</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>Or leave a New Year message on the wall</span>
               </button>
-            )}
+            </div>
           </section>
         )}
 

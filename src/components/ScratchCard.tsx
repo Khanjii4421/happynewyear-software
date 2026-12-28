@@ -1,22 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 
 interface ScratchCardProps {
-  pickupCode: string;
-  revealTitle?: string;
-  revealSubtitle?: string;
+  children: React.ReactNode;
   alreadyRevealed?: boolean;
-  onRevealComplete: () => void;
+  onRevealComplete?: () => void;
+  vibrateHint?: boolean;
 }
 
-const REVEAL_THRESHOLD = 0.45;
+const REVEAL_THRESHOLD = 0.42;
 
 export function ScratchCard({
-  pickupCode,
-  revealTitle = 'Your Golden Surprise',
-  revealSubtitle = 'Present this code at the celebration desk to receive your hamper.',
+  children,
   alreadyRevealed = false,
   onRevealComplete,
+  vibrateHint = true,
 }: ScratchCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -35,7 +32,7 @@ export function ScratchCard({
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       navigator.vibrate([30, 40, 50]);
     }
-    onRevealComplete();
+    onRevealComplete?.();
   }, [onRevealComplete]);
 
   const drawFoilLayer = useCallback(() => {
@@ -45,7 +42,7 @@ export function ScratchCard({
 
     const rect = container.getBoundingClientRect();
     const w = Math.max(260, Math.round(rect.width));
-    const h = Math.max(180, Math.round(rect.height));
+    const h = Math.max(170, Math.round(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     canvas.width = w * dpr;
@@ -66,7 +63,7 @@ export function ScratchCard({
     ctx.fillRect(0, 0, w, h);
 
     // Subtle diagonal brushed-foil sheen
-    ctx.strokeStyle = 'rgba(255, 250, 232, 0.16)';
+    ctx.strokeStyle = 'rgba(255, 250, 232, 0.18)';
     ctx.lineWidth = 1.5;
     for (let x = -h; x < w + h; x += 14) {
       ctx.beginPath();
@@ -77,8 +74,8 @@ export function ScratchCard({
 
     // Subtle golden speckles
     for (let i = 0; i < 65; i++) {
-      const sx = ((i * 73) % 97) / 97 * w;
-      const sy = ((i * 41) % 89) / 89 * h;
+      const sx = (((i * 73) % 97) / 97) * w;
+      const sy = (((i * 41) % 89) / 89) * h;
       ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(130,96,38,0.22)';
       ctx.beginPath();
       ctx.arc(sx, sy, (i % 3) + 0.8, 0, Math.PI * 2);
@@ -97,7 +94,7 @@ export function ScratchCard({
     ctx.font = "700 15px 'Poppins', sans-serif";
     ctx.fillText('SCRATCH HERE TO REVEAL', w / 2, h / 2 - 10);
 
-    ctx.fillStyle = 'rgba(43, 32, 13, 0.72)';
+    ctx.fillStyle = 'rgba(43, 32, 13, 0.78)';
     ctx.font = "500 12px 'Calibri', 'Segoe UI', sans-serif";
     ctx.fillText('Rub with your finger or mouse', w / 2, h / 2 + 16);
   }, []);
@@ -122,7 +119,6 @@ export function ScratchCard({
     const data = ctx.getImageData(0, 0, width, height).data;
     let cleared = 0;
     let sampled = 0;
-    // Sample every 8th pixel for fast, smooth mobile performance
     for (let i = 3; i < data.length; i += 32) {
       sampled++;
       if (data[i] < 64) cleared++;
@@ -146,7 +142,7 @@ export function ScratchCard({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const brushRadius = 26;
+    const brushRadius = 28;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineCap = 'round';
@@ -197,25 +193,16 @@ export function ScratchCard({
   };
 
   return (
-    <div className="w-full max-w-sm mx-auto">
+    <div className="w-full">
       <div
         ref={containerRef}
-        className="midnight-glass relative h-52 sm:h-56 w-full overflow-hidden rounded-3xl select-none"
+        className={`midnight-glass relative min-h-[185px] w-full overflow-hidden rounded-3xl select-none ${
+          !revealed && vibrateHint ? 'btn-vibrate' : ''
+        }`}
       >
         {/* Revealed Content Underneath */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-6 py-5 text-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#E8CE94]/35 bg-[#C6A66B]/15 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#E8CE94]">
-            <Sparkles className="h-3 w-3" />
-            <span>{revealTitle}</span>
-          </div>
-
-          <p className="mt-3 font-heading text-4xl sm:text-5xl font-bold tracking-[0.14em] gold-shine-text select-all">
-            {pickupCode}
-          </p>
-
-          <p className="mt-2.5 max-w-xs text-xs text-[#F7F5F0]/80 leading-relaxed">
-            {revealSubtitle}
-          </p>
+        <div className="relative z-0 flex min-h-[185px] flex-col items-center justify-center px-6 py-6 text-center">
+          {children}
         </div>
 
         {/* Scratchable Gold Foil Canvas */}
@@ -226,7 +213,7 @@ export function ScratchCard({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           style={{ touchAction: 'none' }}
-          className={`absolute inset-0 h-full w-full cursor-crosshair transition-opacity duration-500 ${
+          className={`absolute inset-0 z-10 h-full w-full cursor-crosshair transition-opacity duration-500 ${
             revealed ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         />
@@ -234,7 +221,7 @@ export function ScratchCard({
 
       {/* Progress & Accessibility Fallback */}
       {!revealed && (
-        <div className="mt-3 flex items-center justify-between gap-3 px-1">
+        <div className="mt-2.5 flex items-center justify-between gap-3 px-2">
           <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#C6A66B] to-[#FFF5D9] transition-all duration-200"
@@ -244,7 +231,7 @@ export function ScratchCard({
           <button
             type="button"
             onClick={finishReveal}
-            className="text-[11px] font-medium text-[#E8CE94]/80 hover:text-[#F3DEAA] underline underline-offset-2 cursor-pointer"
+            className="text-[11px] font-medium text-[#E8CE94]/85 hover:text-[#F3DEAA] underline underline-offset-2 cursor-pointer"
           >
             Tap to reveal
           </button>

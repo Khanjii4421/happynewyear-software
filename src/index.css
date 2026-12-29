@@ -127,9 +127,9 @@ input, textarea, select, button, table, p, span, label, li, a {
 }
 
 .gold-btn {
-  background: linear-gradient(135deg, #E8CE94 0%, #C6A66B 55%, #B08B4A 100%);
-  color: #111820;
-  box-shadow: 0 10px 30px -8px rgba(198, 166, 107, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: linear-gradient(135deg, #EED69B 0%, #CFA960 55%, #B89048 100%);
+  color: #141008;
+  box-shadow: 0 12px 32px -8px rgba(212, 175, 106, 0.48), inset 0 1px 0 rgba(255, 250, 235, 0.55);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 
@@ -179,9 +179,10 @@ input, textarea, select, button, table, p, span, label, li, a {
 
 .celebration-bg {
   background:
-    radial-gradient(ellipse 80% 45% at 50% 0%, rgba(198, 166, 107, 0.14), transparent 65%),
-    radial-gradient(ellipse 65% 40% at 50% 100%, rgba(198, 166, 107, 0.12), transparent 65%),
-    linear-gradient(180deg, #090D12 0%, #111820 48%, #0B1016 100%);
+    radial-gradient(ellipse 85% 42% at 50% 0%, rgba(212, 175, 106, 0.16), transparent 65%),
+    radial-gradient(ellipse 75% 45% at 50% 28%, rgba(198, 166, 107, 0.1), transparent 60%),
+    radial-gradient(ellipse 70% 38% at 50% 100%, rgba(198, 166, 107, 0.14), transparent 65%),
+    linear-gradient(180deg, #0D0B08 0%, #14110C 48%, #090806 100%);
 }
 
 @media (prefers-reduced-motion: reduce) {

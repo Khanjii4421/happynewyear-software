@@ -203,13 +203,7 @@ export function EmployeePortal() {
   const { employee, settings } = data;
   const animationsEnabled = settings.enable_animations;
   const displayName = formatDisplayName(employee.full_name);
-  const pickupCode = employee.pickup_code || 'NY-001';
   const personalGreeting = employee.personalized_greeting || settings.default_greeting;
-
-  const whatsappText = encodeURIComponent(
-    `Hello! I am ${displayName}. I am claiming my New Year 2027 Hamper.\nMy Pickup Code: ${pickupCode}`
-  );
-  const whatsappUrl = `https://wa.me/923491887803?text=${whatsappText}`;
 
   const titleUpper = settings.new_year_title.trim();
   const isDefaultTitle = titleUpper.toUpperCase() === 'HAPPY NEW YEAR 2027';
@@ -302,42 +296,31 @@ export function EmployeePortal() {
           </section>
         )}
 
-        {/* Screen 2 — Congratulations + WhatsApp Claim Link (No Extra Scratch) */}
+        {/* Screen 2 — Congratulations + Desk Delivery Confirmation & Share Thoughts CTA */}
         {screen === 'celebration' && (
           <section className="w-full text-center flex flex-col items-center">
             <div className="stage-stagger midnight-glass w-full rounded-[2rem] px-6 py-8 sm:px-9">
               <h2 className="font-heading text-3xl sm:text-4xl font-bold gold-shine-text">
                 Congratulations!
               </h2>
-              <p className="mt-2 text-sm text-[#F7F5F0]/85 leading-relaxed">
-                {displayName}, your New Year 2027 gift hamper is ready to claim.
+              <p className="mt-2 text-xs uppercase tracking-[0.22em] text-[#E8CE94]/85">
+                {displayName}
               </p>
 
-              <div className="glass-field mt-6 rounded-2xl px-6 py-4">
-                <p className="text-[10px] uppercase tracking-[0.26em] text-[#E8CE94]">
-                  Your Pickup Code
-                </p>
-                <p className="mt-1 font-heading text-3xl sm:text-4xl font-bold tracking-[0.14em] gold-shine-text select-all">
-                  {pickupCode}
+              <div className="glass-field mt-5 rounded-2xl px-5 py-5">
+                <p className="text-sm sm:text-base text-[#F7F5F0]/90 leading-relaxed">
+                  Thank you! Your New Year 2027 gift hamper is ready and will be delivered to your
+                  desk shortly. Happy New Year! 🎉
                 </p>
               </div>
-
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-vibrate gold-btn mt-6 w-full inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em]"
-              >
-                <span>Claim Your Gift on WhatsApp</span>
-                <ArrowRight className="h-4 w-4" />
-              </a>
 
               <button
                 type="button"
                 onClick={() => setScreen('form')}
-                className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#E8CE94]/80 hover:text-[#F3DEAA] underline underline-offset-4 cursor-pointer"
+                className="btn-vibrate gold-btn mt-7 w-full inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] cursor-pointer"
               >
-                <span>Or leave a New Year message on the wall</span>
+                <span>Share Your Thoughts</span>
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </section>
@@ -355,10 +338,10 @@ export function EmployeePortal() {
               </div>
 
               <h2 className="text-center font-heading text-3xl sm:text-4xl font-semibold gold-text">
-                {settings.claim_form_heading || 'Leave Your New Year Message'}
+                {settings.claim_form_heading || 'Share Your Thoughts'}
               </h2>
               <p className="mt-2 text-center text-xs sm:text-sm text-[#F7F5F0]/75 leading-relaxed">
-                Share a wish, a funny thought, or a memorable message for our amazing team!
+                We would love to hear your warm wishes, reflections, or a memorable note for our team as we welcome 2027.
               </p>
 
               <div className="mt-7 space-y-4">
@@ -404,7 +387,7 @@ export function EmployeePortal() {
                     maxLength={MAX_MESSAGE_LENGTH}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Share a wish, a funny thought or a memorable message for our team..."
+                    placeholder="Write your New Year wishes or a thoughtful note for our team..."
                     className="w-full resize-none bg-transparent text-sm sm:text-base leading-relaxed text-[#F7F5F0] placeholder:text-[#F7F5F0]/40 focus:outline-none"
                   />
                 </div>
@@ -445,15 +428,6 @@ export function EmployeePortal() {
             <h2 className="stage-stagger mt-7 font-heading text-3xl sm:text-4xl font-semibold leading-tight gold-text">
               YOUR MESSAGE HAS BEEN RECEIVED!
             </h2>
-
-            <div className="stage-stagger midnight-glass mt-5 rounded-2xl px-7 py-4 border border-[#C6A66B]/55">
-              <p className="text-[10px] uppercase tracking-[0.26em] text-[#E8CE94]">
-                Your Pickup Code
-              </p>
-              <p className="mt-1 font-heading text-3xl font-bold tracking-[0.14em] gold-text select-all">
-                {pickupCode}
-              </p>
-            </div>
 
             <p className="stage-stagger mt-5 text-sm sm:text-base text-[#F7F5F0]/85">
               Thank you for being part of our team, {displayName}.

@@ -82,21 +82,25 @@ export function ScratchCard({
       ctx.fill();
     }
 
-    // Inner hairline frame
-    ctx.strokeStyle = 'rgba(120, 88, 32, 0.35)';
+    // Inner hairline frame with rounded corners
+    ctx.strokeStyle = 'rgba(120, 88, 32, 0.32)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
+    const inset = 10;
+    const r = 16;
+    ctx.beginPath();
+    ctx.roundRect(inset, inset, w - inset * 2, h - inset * 2, r);
+    ctx.stroke();
 
     // Prompt text on foil
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#2B200D';
-    ctx.font = "700 15px 'Poppins', sans-serif";
-    ctx.fillText('SCRATCH HERE TO REVEAL', w / 2, h / 2 - 10);
+    ctx.font = "700 22px 'Poppins', sans-serif";
+    ctx.fillText('SCRATCH HERE', w / 2, h / 2 - 12);
 
-    ctx.fillStyle = 'rgba(43, 32, 13, 0.78)';
-    ctx.font = "500 12px 'Calibri', 'Segoe UI', sans-serif";
-    ctx.fillText('Rub with your finger or mouse', w / 2, h / 2 + 16);
+    ctx.fillStyle = 'rgba(43, 32, 13, 0.8)';
+    ctx.font = "500 13px 'Calibri', 'Segoe UI', sans-serif";
+    ctx.fillText('To reveal your New Year message', w / 2, h / 2 + 16);
   }, []);
 
   useEffect(() => {
@@ -219,22 +223,15 @@ export function ScratchCard({
         />
       </div>
 
-      {/* Progress & Accessibility Fallback */}
-      {!revealed && (
-        <div className="mt-2.5 flex items-center justify-between gap-3 px-2">
-          <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+      {/* Subtle scratch progress indicator (only visible while scratching) */}
+      {!revealed && scratchPercent > 0 && (
+        <div className="mt-2.5 px-2">
+          <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#C6A66B] to-[#FFF5D9] transition-all duration-200"
               style={{ width: `${scratchPercent}%` }}
             />
           </div>
-          <button
-            type="button"
-            onClick={finishReveal}
-            className="text-[11px] font-medium text-[#E8CE94]/85 hover:text-[#F3DEAA] underline underline-offset-2 cursor-pointer"
-          >
-            Tap to reveal
-          </button>
         </div>
       )}
     </div>

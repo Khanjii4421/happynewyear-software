@@ -74,14 +74,14 @@ export function CelebrationCanvas({
     resize();
     window.addEventListener('resize', resize);
 
-    const petalColors = ['#B5485D', '#C95A6E', '#D97B8C', '#8F3044'];
+    const petalColors = ['#E8CE94', '#F3DEAA', '#C6A66B', '#FFF5D9'];
     const goldPalettes = [
       ['#F3DEAA', '#C6A66B', '#FFF5D9', '#E8CE94'],
       ['#FFD580', '#E8CE94', '#FFFFFF', '#D9A85B'],
-      ['#F7D9D0', '#E8CE94', '#FFF5D9', '#C6A66B'],
+      ['#F7E3B5', '#E8CE94', '#FFF5D9', '#C6A66B'],
     ];
 
-    const dustCount = isMobile ? 24 : 44;
+    const dustCount = isMobile ? 28 : 48;
     for (let i = 0; i < dustCount; i++) {
       particlesRef.current.push({
         x: Math.random() * canvas.width,
@@ -101,17 +101,17 @@ export function CelebrationCanvas({
       });
     }
 
-    const petalCount = isMobile ? 10 : 18;
+    const petalCount = isMobile ? 8 : 14;
     for (let i = 0; i < petalCount; i++) {
       particlesRef.current.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 0.45,
-        vy: Math.random() * 0.65 + 0.35,
+        vx: (Math.random() - 0.5) * 0.35,
+        vy: Math.random() * 0.45 + 0.2,
         swayPhase: Math.random() * Math.PI * 2,
         swaySpeed: Math.random() * 0.024 + 0.012,
-        size: Math.random() * 5 + 4.5,
-        alpha: Math.random() * 0.45 + 0.45,
+        size: Math.random() * 2.5 + 2,
+        alpha: Math.random() * 0.35 + 0.25,
         decay: 0,
         color: petalColors[i % petalColors.length],
         type: 'petal',

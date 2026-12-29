@@ -1,14 +1,42 @@
-import { useEffect, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { LayoutGrid, List, Sparkles, Square } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { formatDisplayName, getCleanInitials } from '../lib/names';
+import { formatDisplayName } from '../lib/names';
 import type { CompanySettings, PublicMessage } from '../types/database';
 import { CelebrationCanvas } from '../components/CelebrationCanvas';
 import { LuxuryBackdrop } from '../components/LuxuryBackdrop';
 
+type WallViewMode = 'grid' | 'list' | 'square';
+
+function getDesignationPriority(designation: string | null | undefined): number {
+  const norm = (designation || '').trim().toLowerCase();
+  if (!norm) return 99;
+  if (/\bceo\b/.test(norm) || norm.includes('chief executive')) return 1;
+  if (/\bgm\b/.test(norm) || norm.includes('general manager')) return 2;
+  if (
+    norm.includes('admin & operation') ||
+    norm.includes('admin and operation') ||
+    norm.includes('admin & opration') ||
+    (norm.includes('admin') && norm.includes('operat'))
+  ) {
+    return 3;
+  }
+  return 99;
+}
+
+function sortMessages(list: PublicMessage[]): PublicMessage[] {
+  return [...list].sort((a, b) => {
+    const prioDiff =
+      getDesignationPriority(a.designation) - getDesignationPriority(b.designation);
+    if (prioDiff !== 0) return prioDiff;
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+  });
+}
+
 export function MessageWallPage() {
   const [messages, setMessages] = useState<PublicMessage[]>([]);
   const [settings, setSettings] = useState<Partial<CompanySettings> | null>(null);
+  const [viewMode, setViewMode] = useState<WallViewMode>('grid');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -30,7 +58,7 @@ export function MessageWallPage() {
         if (msgRes.error) {
           setError(`Unable to load messages: ${msgRes.error.message}`);
         } else if (msgRes.data) {
-          setMessages(msgRes.data as PublicMessage[]);
+          setMessages(sortMessages(msgRes.data as PublicMessage[]));
         }
 
         if (setRes.data) {
@@ -75,15 +103,13 @@ export function MessageWallPage() {
             setMessages((prev) => {
               const filtered = prev.filter((m) => m.id !== safeMsg.id);
               if (safeMsg.status === 'approved') {
-                return [safeMsg, ...filtered].sort(
-                  (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-                );
+                return sortMessages([safeMsg, ...filtered]);
               }
-              return filtered;
+              return sortMessages(filtered);
             });
           } else if (payload.eventType === 'DELETE') {
             const deleted = payload.old as { id: string };
-            setMessages((prev) => prev.filter((m) => m.id !== deleted.id));
+            setMessages((prev) => sortMessages(prev.filter((m) => m.id !== deleted.id)));
           }
         }
       )
@@ -95,7 +121,13 @@ export function MessageWallPage() {
     };
   }, []);
 
+  const sortedMessages = useMemo(() => sortMessages(messages), [messages]);
   const animationsEnabled = settings?.enable_animations ?? true;
+
+  const containerClass =
+    viewMode === 'list'
+      ? 'mt-10 flex flex-col gap-4 max-w-3xl mx-auto'
+      : 'mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6';
 
   return (
     <div className="celebration-bg relative min-h-screen text-[#F7F5F0] flex flex-col justify-between overflow-x-hidden">
@@ -129,10 +161,39 @@ export function MessageWallPage() {
           <h1 className="mt-3 font-heading text-4xl sm:text-6xl font-semibold gold-text">
             {settings?.message_wall_heading || 'Our New Year Messages'}
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-[#F7F5F0]/75">
-            {settings?.message_wall_subtitle ||
-              'Different people. One team. Countless memories.'}
+          <p className="mt-3 text-sm sm:text-base font-medium tracking-[0.18em] uppercase text-[#E8CE94]/90">
+            LOGO | WELCOME 2027
           </p>
+
+          {/* View Mode Switcher: Grid, List, Square */}
+          {!loading && !error && sortedMessages.length > 0 && (
+            <div className="mt-6 inline-flex items-center gap-1 rounded-full border border-[#C6A66B]/30 bg-[#111820]/70 p-1 backdrop-blur-md">
+              {(
+                [
+                  { id: 'grid', label: 'Grid', icon: LayoutGrid },
+                  { id: 'list', label: 'List', icon: List },
+                  { id: 'square', label: 'Square', icon: Square },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const active = viewMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setViewMode(id)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                      active
+                        ? 'bg-gradient-to-r from-[#EED69B] to-[#C6A66B] text-[#111820] shadow-sm'
+                        : 'text-[#E8CE94]/75 hover:text-[#F3DEAA]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -147,7 +208,7 @@ export function MessageWallPage() {
           >
             {error}
           </div>
-        ) : messages.length === 0 ? (
+        ) : sortedMessages.length === 0 ? (
           <div className="midnight-glass mt-14 mx-auto max-w-md rounded-3xl p-10 text-center">
             <Sparkles className="mx-auto h-9 w-9 text-[#E8CE94]" />
             <p className="mt-4 font-heading text-2xl font-medium text-[#F7F5F0]">
@@ -158,27 +219,41 @@ export function MessageWallPage() {
             </p>
           </div>
         ) : (
-          <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {messages.map((msg) => (
+          <div className={containerClass}>
+            {sortedMessages.map((msg) => (
               <article
                 key={msg.id}
-                className="ivory-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition duration-300 hover:-translate-y-1.5 hover:border-[#C6A66B]/70"
+                className={`ivory-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition duration-300 hover:-translate-y-1.5 hover:border-[#C6A66B]/70 ${
+                  viewMode === 'square' ? 'sm:aspect-square' : ''
+                }`}
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#111820] text-[#E8CE94] font-heading text-lg font-semibold border border-[#C6A66B]/40">
-                    {getCleanInitials(msg.employee_name)}
-                  </div>
+                <div className="flex items-center gap-3">
+                  {settings?.logo_url && (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111820] p-1.5 border border-[#C6A66B]/40">
+                      <img
+                        src={settings.logo_url}
+                        alt={settings.company_name || 'Logo'}
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <p className="font-heading text-xl font-semibold leading-tight text-[#111820] truncate">
                       {formatDisplayName(msg.employee_name)}
                     </p>
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
-                      {msg.designation}
-                    </p>
+                    {msg.designation && (
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
+                        {msg.designation}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <p className="mt-5 text-sm sm:text-base leading-relaxed text-[#111820]/85 italic">
+                <p
+                  className={`mt-5 text-sm sm:text-base leading-relaxed text-[#111820]/85 italic ${
+                    viewMode === 'square' ? 'line-clamp-5' : ''
+                  }`}
+                >
                   “{msg.message}”
                 </p>
 

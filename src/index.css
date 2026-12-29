@@ -10,7 +10,7 @@
   --color-surface: #E9E2D5;
   --color-sage: #A6B1A0;
   --font-heading: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-body: 'Calibri', 'Segoe UI', Arial, sans-serif;
+  --font-body: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 html {

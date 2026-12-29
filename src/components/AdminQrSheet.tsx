@@ -280,9 +280,9 @@ async function renderEditorialQrCard(
   ctx.font = "400 132px 'Great Vibes', 'Brush Script MT', cursive";
   ctx.fillText('Hello 2027', W / 2, titleY);
 
-  // Subtitle: A little surprise awaits you (Calibri)
+  // Subtitle: A little surprise awaits you (Poppins)
   ctx.fillStyle = '#2A2E33';
-  ctx.font = "400 38px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.font = "400 38px 'Poppins', sans-serif";
   ctx.fillText('A little surprise awaits you', W / 2, titleY + 68);
 
   // PURE, CLEAN QR CODE inside white + thin champagne-gold double frame
@@ -306,16 +306,16 @@ async function renderEditorialQrCard(
   const qrSize = 398;
   ctx.drawImage(qrCanvas, (W - qrSize) / 2, outerY + (outerSize - qrSize) / 2, qrSize, qrSize);
 
-  // Scan Call-to-Action Text (Calibri)
+  // Scan Call-to-Action Text (Poppins)
   ctx.fillStyle = '#24282C';
-  ctx.font = "400 38px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.font = "400 38px 'Poppins', sans-serif";
   ctx.fillText('Scan to reveal your New Year', W / 2, 1018);
   ctx.fillText('message & claim your hamper!', W / 2, 1068);
 
   // "Dear" line above + Name WITH Mr / Miss directly below!
   const displayName = formatDisplayName(emp.full_name);
   ctx.fillStyle = '#9E7E43';
-  ctx.font = "400 34px 'Calibri', 'Segoe UI', Arial, sans-serif";
+  ctx.font = "400 34px 'Poppins', sans-serif";
   ctx.fillText('Dear', W / 2, 1152);
 
   ctx.fillStyle = '#1D2024';
@@ -324,14 +324,14 @@ async function renderEditorialQrCard(
 
   if (showDesignation && emp.designation) {
     ctx.fillStyle = '#6E6455';
-    ctx.font = "400 26px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    ctx.font = "400 26px 'Poppins', sans-serif";
     drawTruncatedText(ctx, emp.designation.toUpperCase(), W / 2, 1254, W - 280);
   }
 
   // Footer department label
   if (footerLabel.trim()) {
     ctx.fillStyle = '#2E3236';
-    ctx.font = "400 25px 'Calibri', 'Segoe UI', Arial, sans-serif";
+    ctx.font = "400 25px 'Poppins', sans-serif";
     drawTruncatedText(ctx, footerLabel.trim().toUpperCase(), W / 2, 1344, W - 260);
   }
 
@@ -377,6 +377,8 @@ export function AdminQrSheet({
   const [qrOnlyUrls, setQrOnlyUrls] = useState<Record<string, string>>({});
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [packingCards, setPackingCards] = useState(false);
+  const [packingQr, setPackingQr] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const cleanBaseUrl = baseUrl.trim().replace(/\/+$/, '') || DEFAULT_PUBLIC_ORIGIN;
@@ -456,18 +458,143 @@ export function AdminQrSheet({
     a.click();
   };
 
-  const downloadAllCards = () => {
-    employees.forEach((emp, i) => {
-      if (!cardDataUrls[emp.id]) return;
-      setTimeout(() => downloadCard(emp), i * 190);
+  const dataUrlToBytes = (dataUrl: string): Uint8Array => {
+    const base64 = dataUrl.split(',')[1] || '';
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  };
+
+  const buildZipBlob = (files: Array<{ name: string; data: Uint8Array }>): Blob => {
+    const encoder = new TextEncoder();
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      }
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (bytes: Uint8Array): number => {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    };
+
+    const localParts: Uint8Array[] = [];
+    const centralParts: Uint8Array[] = [];
+    let offset = 0;
+
+    for (const file of files) {
+      const nameBytes = encoder.encode(file.name);
+      const crc = crc32(file.data);
+      const size = file.data.length;
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(localHeader.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, file.data);
+
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(centralHeader.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+      offset += localHeader.length + size;
+    }
+
+    const centralSize = centralParts.reduce((sum, p) => sum + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd] as BlobPart[], {
+      type: 'application/zip',
     });
   };
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadAllCards = () => {
+    setPackingCards(true);
+    try {
+      const files = employees
+        .filter((emp) => Boolean(cardDataUrls[emp.id]))
+        .map((emp) => ({
+          name: `Card-${safeFileBase(emp)}.png`,
+          data: dataUrlToBytes(cardDataUrls[emp.id]),
+        }));
+      if (files.length === 0) return;
+      const zip = buildZipBlob(files);
+      triggerBlobDownload(zip, 'HELLO-2027-All-Cards.zip');
+    } finally {
+      setPackingCards(false);
+    }
+  };
+
   const downloadAllQrOnly = () => {
-    employees.forEach((emp, i) => {
-      if (!qrOnlyUrls[emp.id]) return;
-      setTimeout(() => downloadQrOnly(emp), i * 190);
-    });
+    setPackingQr(true);
+    try {
+      const files = employees
+        .filter((emp) => Boolean(qrOnlyUrls[emp.id]))
+        .map((emp) => ({
+          name: `QR-Only-${safeFileBase(emp)}.png`,
+          data: dataUrlToBytes(qrOnlyUrls[emp.id]),
+        }));
+      if (files.length === 0) return;
+      const zip = buildZipBlob(files);
+      triggerBlobDownload(zip, 'HELLO-2027-All-QR-Only.zip');
+    } finally {
+      setPackingQr(false);
+    }
   };
 
   const copyLink = async (emp: EmployeeWithDetails) => {
@@ -567,18 +694,20 @@ export function AdminQrSheet({
             <button
               type="button"
               onClick={downloadAllQrOnly}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+              disabled={packingQr}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] disabled:opacity-60 cursor-pointer"
             >
               <QrCode className="h-4 w-4 text-[#9E7E43]" />
-              <span>All QR Only</span>
+              <span>{packingQr ? 'Zipping...' : 'All QR (ZIP)'}</span>
             </button>
             <button
               type="button"
               onClick={downloadAllCards}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] cursor-pointer"
+              disabled={packingCards}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#111820]/15 bg-white px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#111820] hover:border-[#C6A66B] disabled:opacity-60 cursor-pointer"
             >
               <Files className="h-4 w-4 text-[#C6A66B]" />
-              <span>All Cards</span>
+              <span>{packingCards ? 'Zipping...' : 'All Cards (ZIP)'}</span>
             </button>
             <button
               type="button"

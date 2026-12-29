@@ -69,7 +69,7 @@ export function EmployeePortal() {
           );
           document.documentElement.style.setProperty(
             '--font-body',
-            `'${s.font_body || 'Calibri'}', 'Segoe UI', Arial, sans-serif`
+            `'${s.font_body || s.font_heading || 'Poppins'}', -apple-system, BlinkMacSystemFont, sans-serif`
           );
         }
       })

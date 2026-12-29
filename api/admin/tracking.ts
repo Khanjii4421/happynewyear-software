@@ -5,10 +5,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
+    const { client } = admin;
+
+    if (req.method === 'DELETE') {
+      const [delLogsRes, resetTokensRes] = await Promise.all([
+        client.from('scan_logs').delete().not('id', 'is', null),
+        client
+          .from('qr_tokens')
+          .update({
+            scan_count: 0,
+            first_scanned_at: null,
+            last_scanned_at: null,
+          })
+          .not('id', 'is', null),
+      ]);
+
+      const resetErr = delLogsRes.error || resetTokensRes.error;
+      if (resetErr) {
+        return res.status(500).json({ error: resetErr.message });
+      }
+
+      return res.status(200).json({ ok: true });
+    }
+
     if (req.method !== 'GET') {
       return res.status(405).json({ error: 'Method not allowed' });
     }
-    const { client } = admin;
 
     const [empRes, logsRes] = await Promise.all([
       client.from('employees').select('id, full_name, designation'),

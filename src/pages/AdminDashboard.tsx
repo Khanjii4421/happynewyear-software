@@ -101,6 +101,7 @@ export function AdminDashboard() {
   const [savingEmp, setSavingEmp] = useState(false);
   const [modalError, setModalError] = useState('');
   const [uploadingGiftImg, setUploadingGiftImg] = useState(false);
+  const [resettingTracking, setResettingTracking] = useState(false);
 
   // Gift Assignments controls
   const [giftFilter, setGiftFilter] = useState<'all' | GiftHandoverStatus>('all');
@@ -226,7 +227,7 @@ export function AdminDashboard() {
         );
         document.documentElement.style.setProperty(
           '--font-body',
-          `'${s.font_body || 'Calibri'}', 'Segoe UI', Arial, sans-serif`
+          `'${s.font_body || s.font_heading || 'Poppins'}', -apple-system, BlinkMacSystemFont, sans-serif`
         );
       }
 
@@ -1338,10 +1339,49 @@ export function AdminDashboard() {
         {tab === 'tracking' && (
           <div className="space-y-6">
             <div className="overflow-x-auto rounded-3xl border border-[#C6A66B]/25 bg-white shadow-sm">
-              <div className="px-6 py-4 border-b border-[#111820]/10">
+              <div className="px-6 py-4 border-b border-[#111820]/10 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-heading text-xl font-semibold text-[#111820]">
                   Employee Engagement & Physical Handover Matrix
                 </h2>
+                <button
+                  type="button"
+                  disabled={resettingTracking}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        'Reset all Live Tracking scan counts and clear Recent Scan Audit Log? This cannot be undone.'
+                      )
+                    ) {
+                      return;
+                    }
+                    setResettingTracking(true);
+                    setPageError('');
+                    try {
+                      const res = await fetch('/api/admin/tracking', {
+                        method: 'DELETE',
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      const parsed = await parseJsonSafe<{ ok?: boolean; error?: string }>(res);
+                      if (!res.ok) {
+                        throw new Error(
+                          extractApiError(parsed.data, `Failed to reset tracking (HTTP ${res.status})`)
+                        );
+                      }
+                      setScanLogs([]);
+                      await loadAll(token);
+                    } catch (err) {
+                      setPageError(
+                        err instanceof Error ? err.message : 'Unable to reset tracking logs.'
+                      );
+                    } finally {
+                      setResettingTracking(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-red-700 hover:bg-red-100 disabled:opacity-60 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{resettingTracking ? 'Resetting...' : 'Reset Tracking & Audit Log'}</span>
+                </button>
               </div>
               <table className="w-full text-left text-sm">
                 <thead className="bg-[#E9E2D5]/55 text-[11px] uppercase tracking-wider text-[#111820]/65">

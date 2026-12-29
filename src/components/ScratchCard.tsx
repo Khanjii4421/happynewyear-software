@@ -99,7 +99,7 @@ export function ScratchCard({
     ctx.fillText('SCRATCH HERE', w / 2, h / 2 - 12);
 
     ctx.fillStyle = 'rgba(43, 32, 13, 0.8)';
-    ctx.font = "500 13px 'Calibri', 'Segoe UI', sans-serif";
+    ctx.font = "500 13px 'Poppins', sans-serif";
     ctx.fillText('To reveal your New Year message', w / 2, h / 2 + 16);
   }, []);
 

@@ -40,9 +40,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!cleanMessage) {
       return res.status(400).json({ error: 'Please write a valid New Year message' });
     }
-    if (cleanMessage.length > 300) {
-      return res.status(400).json({ error: 'Message must be 300 characters or fewer' });
-    }
 
     const { data: qrRow, error: qrError } = await client
       .from('qr_tokens')

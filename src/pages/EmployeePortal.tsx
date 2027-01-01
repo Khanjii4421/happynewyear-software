@@ -18,8 +18,6 @@ import { ScratchCard } from '../components/ScratchCard';
 
 type ScreenStep = 'welcome' | 'celebration' | 'form' | 'success';
 
-const MAX_MESSAGE_LENGTH = 300;
-
 export function EmployeePortal() {
   const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<EmployeePortalPayload | null>(null);
@@ -129,10 +127,6 @@ export function EmployeePortal() {
     const trimmed = message.trim();
     if (!trimmed) {
       setSubmitError('Please write a New Year message before submitting.');
-      return;
-    }
-    if (trimmed.length > MAX_MESSAGE_LENGTH) {
-      setSubmitError(`Message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`);
       return;
     }
 
@@ -377,14 +371,13 @@ export function EmployeePortal() {
                       <span>Your New Year Message</span>
                     </label>
                     <span className="text-[11px] font-medium text-[#F7F5F0]/55">
-                      {message.length}/{MAX_MESSAGE_LENGTH}
+                      {message.length} chars
                     </span>
                   </div>
                   <textarea
                     id="newYearMessage"
                     required
                     rows={4}
-                    maxLength={MAX_MESSAGE_LENGTH}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Write your New Year wishes or a thoughtful note for our team..."

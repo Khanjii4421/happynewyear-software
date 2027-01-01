@@ -48,9 +48,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!cleanMessage) {
           return res.status(400).json({ error: 'Message cannot be empty' });
         }
-        if (cleanMessage.length > 300) {
-          return res.status(400).json({ error: 'Message must be 300 characters or fewer' });
-        }
         updates.message = cleanMessage;
       }
 

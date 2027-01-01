@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Sparkles, Square } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { formatDisplayName } from '../lib/names';
@@ -31,6 +31,96 @@ function sortMessages(list: PublicMessage[]): PublicMessage[] {
     if (prioDiff !== 0) return prioDiff;
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
+}
+
+interface MessageCardProps {
+  msg: PublicMessage;
+  viewMode: WallViewMode;
+  logoUrl?: string | null;
+  companyName?: string | null;
+}
+
+function MessageCard({ msg, viewMode, logoUrl, companyName }: MessageCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [isClamped, setIsClamped] = useState(false);
+  const textRef = useRef<HTMLParagraphElement | null>(null);
+
+  useEffect(() => {
+    const checkOverflow = () => {
+      const el = textRef.current;
+      if (!el || expanded) return;
+      setIsClamped(el.scrollHeight > el.clientHeight + 1);
+    };
+
+    checkOverflow();
+    window.addEventListener('resize', checkOverflow);
+    return () => window.removeEventListener('resize', checkOverflow);
+  }, [msg.message, viewMode, expanded]);
+
+  const clampClass = !expanded
+    ? viewMode === 'square'
+      ? 'line-clamp-5'
+      : 'line-clamp-6'
+    : '';
+
+  return (
+    <article
+      className={`ivory-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition duration-300 hover:-translate-y-1.5 hover:border-[#C6A66B]/70 ${
+        viewMode === 'square' && !expanded ? 'sm:aspect-square' : ''
+      }`}
+    >
+      <div className="flex items-center gap-3">
+        {logoUrl && (
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111820] p-1.5 border border-[#C6A66B]/40">
+            <img
+              src={logoUrl}
+              alt={companyName || 'Logo'}
+              className="h-full w-full object-contain"
+            />
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="font-heading text-xl font-semibold leading-tight text-[#111820] truncate">
+            {formatDisplayName(msg.employee_name)}
+          </p>
+          {msg.designation && (
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
+              {msg.designation}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-5 flex-1">
+        <p
+          ref={textRef}
+          className={`text-sm sm:text-base leading-relaxed text-[#111820]/85 italic break-words ${clampClass}`}
+        >
+          “{msg.message}”
+        </p>
+        {(isClamped || expanded) && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="mt-2 inline-flex items-center text-xs font-semibold text-[#9E7E43] hover:text-[#111820] transition cursor-pointer"
+          >
+            {expanded ? 'Show less' : 'Read more'}
+          </button>
+        )}
+      </div>
+
+      <div className="mt-5 pt-3.5 border-t border-[#111820]/10 flex items-center justify-between text-[11px] text-[#111820]/50">
+        <time>
+          {new Date(msg.created_at).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })}
+        </time>
+        <span className="text-[#C6A66B]">★</span>
+      </div>
+    </article>
+  );
 }
 
 export function MessageWallPage() {
@@ -221,53 +311,13 @@ export function MessageWallPage() {
         ) : (
           <div className={containerClass}>
             {sortedMessages.map((msg) => (
-              <article
-                key={msg.id}
-                className={`ivory-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition duration-300 hover:-translate-y-1.5 hover:border-[#C6A66B]/70 ${
-                  viewMode === 'square' ? 'sm:aspect-square' : ''
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  {settings?.logo_url && (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111820] p-1.5 border border-[#C6A66B]/40">
-                      <img
-                        src={settings.logo_url}
-                        alt={settings.company_name || 'Logo'}
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-heading text-xl font-semibold leading-tight text-[#111820] truncate">
-                      {formatDisplayName(msg.employee_name)}
-                    </p>
-                    {msg.designation && (
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-[#9E7E43] truncate">
-                        {msg.designation}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <p
-                  className={`mt-5 text-sm sm:text-base leading-relaxed text-[#111820]/85 italic ${
-                    viewMode === 'square' ? 'line-clamp-5' : ''
-                  }`}
-                >
-                  “{msg.message}”
-                </p>
-
-                <div className="mt-5 pt-3.5 border-t border-[#111820]/10 flex items-center justify-between text-[11px] text-[#111820]/50">
-                  <time>
-                    {new Date(msg.created_at).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </time>
-                  <span className="text-[#C6A66B]">★</span>
-                </div>
-              </article>
+              <MessageCard
+                key={`${msg.id}-${viewMode}`}
+                msg={msg}
+                viewMode={viewMode}
+                logoUrl={settings?.logo_url}
+                companyName={settings?.company_name}
+              />
             ))}
           </div>
         )}

@@ -1256,7 +1256,6 @@ export function AdminDashboard() {
                         <div className="mt-3 space-y-2">
                           <textarea
                             rows={3}
-                            maxLength={300}
                             value={editingMsgText}
                             onChange={(e) => setEditingMsgText(e.target.value)}
                             className="w-full rounded-xl border border-[#C6A66B] bg-[#F7F5F0] px-3.5 py-2.5 text-sm focus:outline-none"
